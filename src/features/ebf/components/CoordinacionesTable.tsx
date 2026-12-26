@@ -16,6 +16,7 @@ import {
 import { formatDate, formatDateTime } from '@/shared/utils';
 import { useCoordinaciones } from '../hooks/useEbf';
 import type { CoordinacionListItem } from '../types/coordinacion';
+import { mensajeEbf } from '../utils/errores';
 import { EditCoordinacionDialog } from './EditCoordinacionDialog';
 import { DeleteCoordinacionDialog } from './DeleteCoordinacionDialog';
 
@@ -178,7 +179,7 @@ export function CoordinacionesTable({ includeHistorico = false, filters }: Props
   if (!includeHistorico) {
     actions.push(
       {
-        label: 'Editar',
+        label: 'Editar en EBF',
         icon: <EditIcon fontSize="small" />,
         onClick: (r) => {
           const id = parseInt(r.detalleId ?? '', 10);
@@ -187,7 +188,7 @@ export function CoordinacionesTable({ includeHistorico = false, filters }: Props
         hidden: noDetalle,
       },
       {
-        label: 'Eliminar',
+        label: 'Eliminar en EBF',
         icon: <DeleteIcon fontSize="small" />,
         color: 'error',
         onClick: (r) => setDeleteRow(r),
@@ -204,7 +205,7 @@ export function CoordinacionesTable({ includeHistorico = false, filters }: Props
         rows={rows}
         getRowId={(r, i) => r.detalleId ?? `${r.awb ?? ''}-${r.hawb ?? ''}-${i}`}
         loading={isValidating || refreshing}
-        error={error ?? refreshError}
+        error={error || refreshError ? mensajeEbf(error ?? refreshError) : undefined}
         onRetry={() => (error ? mutate() : refresh())}
         onRefresh={refresh}
         onRowClick={openDetail}
@@ -220,8 +221,8 @@ export function CoordinacionesTable({ includeHistorico = false, filters }: Props
         }}
         emptyMessage={
           includeHistorico
-            ? 'No hay coordinaciones en el histórico.'
-            : 'No hay coordinaciones vigentes.'
+            ? 'No hay coordinaciones en el histórico de EBF.'
+            : 'No hay coordinaciones vigentes en EBF.'
         }
       />
 

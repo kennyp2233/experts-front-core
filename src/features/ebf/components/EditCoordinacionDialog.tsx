@@ -20,13 +20,13 @@ import {
   Typography,
 } from '@mui/material';
 import { Close as CloseIcon } from '@mui/icons-material';
-import { getErrorMessage } from '@/shared/utils';
 import {
   useEditForm,
   useUpdateSubmit,
 } from '../hooks/useCoordinar';
 import { ebfCoordinarService, type ConfirmacionEbf } from '../services/ebf-coordinar.service';
 import { ConfirmacionEscrituraEbf, motivoValido } from './DeleteCoordinacionDialog';
+import { mensajeEbf } from '../utils/errores';
 import type { ProductoOption, SelectOption } from '../types/coordinar';
 import type { UpdateCoordinacionDto } from '../types/coordinar-update';
 
@@ -164,7 +164,7 @@ export function EditCoordinacionDialog({
       aria-labelledby="edit-coord-title"
     >
       <DialogTitle id="edit-coord-title" sx={{ pr: 6 }}>
-        Editar coordinación
+        Editar coordinación en EBF
         {spec?.context.awb && (
           <Typography variant="body2" color="text.secondary">
             AWB {spec.context.awb}
@@ -184,7 +184,7 @@ export function EditCoordinacionDialog({
       <DialogContent dividers>
         {loadError && (
           <Alert severity="error">
-            No se pudo cargar la coordinación para editarla. {getErrorMessage(loadError)}
+            No se pudo cargar la coordinación para editarla. {mensajeEbf(loadError)}
           </Alert>
         )}
         {isLoading && (
@@ -335,7 +335,7 @@ export function EditCoordinacionDialog({
               </Alert>
             )}
             {submitError && (
-              <Alert severity="error">{getErrorMessage(submitError)}</Alert>
+              <Alert severity="error">{mensajeEbf(submitError, { escritura: true })}</Alert>
             )}
           </Stack>
         )}
@@ -345,11 +345,12 @@ export function EditCoordinacionDialog({
         <Button onClick={onClose}>Cancelar</Button>
         <Button
           variant="contained"
+          color="info"
           onClick={onSubmit}
           disabled={!canSubmit}
           startIcon={submitting ? <CircularProgress size={14} /> : undefined}
         >
-          {submitting ? 'Guardando…' : 'Guardar cambios'}
+          {submitting ? 'Guardando…' : 'Guardar en EBF'}
         </Button>
       </DialogActions>
     </Dialog>

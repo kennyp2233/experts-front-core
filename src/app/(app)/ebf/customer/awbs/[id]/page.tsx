@@ -17,10 +17,10 @@ export default function EbfCustomerAwbDetailPage({ params }: Props) {
   if (!Number.isFinite(awbId)) {
     return (
       <AppPage
-        title="AWB"
+        title="AWB en EBF"
         actions={
           <Button size="small" component={Link} href="/ebf/customer/awbs" startIcon={<ArrowBack />}>
-            AWBs
+            AWBs en EBF
           </Button>
         }
       >

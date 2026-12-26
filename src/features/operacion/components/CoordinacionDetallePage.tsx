@@ -1,6 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { isAxiosError } from 'axios';
+import useSWR from 'swr';
 import {
   Alert,
   Box,
@@ -22,8 +25,10 @@ import { useAuth } from '@/features/auth';
 import { AppPage, VolverLink } from '@/shared/components/ui';
 import { formatDate, formatDateTime, getErrorMessage } from '@/shared/utils';
 import { useCoordinacion } from '../hooks/useCoordinaciones';
+import { operacionService } from '../services/operacion.service';
 import type { CoordinacionDetalle, TramoRuta } from '../types/coordinacion';
 import { formatoAwb, kg, num } from '../utils/formato';
+import { enlaceLista } from '../utils/ultimaLista';
 import { EstadoCoordinacionChip, OrigenChip } from './EstadoCoordinacionChip';
 import { AccionesCoordinacion } from './detalle/AccionesCoordinacion';
 import { DetalleCoordinadoTabla } from './detalle/DetalleCoordinadoTabla';
@@ -70,7 +75,7 @@ const fechaHora = (iso: string | null, tipo: string | null) => (iso ? `${formatD
  * "Ruta, Vuelos, Manifiesto" como la pestaña vieja: desde dónde sale (From) y
  * hasta tres tramos (To / By, con vuelo, salida y llegada); abajo el manifiesto.
  */
-function RutaPanel({ c }: { c: CoordinacionDetalle }) {
+export function RutaPanel({ c }: { c: CoordinacionDetalle }) {
   const por = (tipo: string): TramoRuta | undefined => c.rutas.find((r) => r.tipoRuta === tipo);
   const tramos = [1, 2, 3]
     .map((n) => ({ n, to: por(`DESTINO${n}`), by: por(`VIA${n}`) }))
@@ -226,27 +231,39 @@ const PESTANAS: Pestana[] = ['detalle', 'valores', 'ruta', 'guias', 'mas', 'vali
  * Coordinación · Valores · Ruta, Vuelos, Manifiesto), más las guías hijas.
  */
 export function CoordinacionDetallePage({ id, tabInicial }: { id: number; tabInicial?: string }) {
+  const router = useRouter();
   const { coordinacion: c, error, isLoading, mutate } = useCoordinacion(id);
-  const [tab, setTab] = useState<Pestana>(PESTANAS.includes(tabInicial as Pestana) ? (tabInicial as Pestana) : 'detalle');
+  // Un enlace viejo a una coordinación que después se anuló lleva a lo que tenía.
+  const noExiste = isAxiosError(error) && error.response?.status === 404;
+  const { data: anulada, isLoading: buscandoAnulada } = useSWR(
+    noExiste ? ['operacion/coordinacion/anulada-de', id] : null,
+    () => operacionService.anuladaDe(id),
+    { shouldRetryOnError: false },
+  );
+  useEffect(() => {
+    if (anulada) router.replace(`/operacion/coordinaciones/anuladas/${anulada.id}`);
+  }, [anulada, router]);
+  const [tabElegida, setTab] = useState<Pestana>(PESTANAS.includes(tabInicial as Pestana) ? (tabInicial as Pestana) : 'detalle');
   const { user } = useAuth();
   const admin = user?.role === 'ADMIN';
 
-  const volver = c ? (
-    <VolverLink href={`/operacion/coordinaciones?dia=${c.fechaVuelo}`}>Vuelos del {formatDate(c.fechaVuelo)}</VolverLink>
+  const lista = c ? enlaceLista(c.fechaVuelo) : null;
+  const volver = c && lista ? (
+    <VolverLink href={lista.href}>{lista.delDia ? `Vuelos del ${formatDate(c.fechaVuelo)}` : 'Coordinaciones'}</VolverLink>
   ) : (
     <VolverLink href="/operacion/coordinaciones">Coordinaciones</VolverLink>
   );
 
-  if (error) {
+  if (error && !anulada && !buscandoAnulada) {
     return (
       <AppPage title="Coordinación" back={volver}>
         <Alert severity="error" action={<Button onClick={() => mutate()}>Reintentar</Button>}>
-          {getErrorMessage(error, 'No se pudo cargar la coordinación.')}
+          {noExiste ? 'Esta coordinación ya no existe.' : getErrorMessage(error, 'No se pudo cargar la coordinación.')}
         </Alert>
       </AppPage>
     );
   }
-  if (isLoading || !c) {
+  if (isLoading || !c || error) {
     return (
       <AppPage title="Coordinación" back={volver}>
         <Skeleton variant="rounded" height={170} sx={{ mb: 2 }} />
@@ -255,12 +272,18 @@ export function CoordinacionDetallePage({ id, tabInicial }: { id: number; tabIni
     );
   }
 
+  // Se llega con la pestaña de la guía anterior: no todas las guías tienen Validación o EBF.
+  const tab: Pestana =
+    (tabElegida === 'validacion' && !(admin && c.origen === 'ACCESS')) || (tabElegida === 'ebf' && !vaConEbf(c.agencia))
+      ? 'detalle'
+      : tabElegida;
+
   return (
     <AppPage
       title={`Coordinación N° ${c.numero} · ${formatoAwb(c.numeroGuia)}`}
       subtitle={
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-          <EstadoCoordinacionChip estado={c.estado} />
+          <EstadoCoordinacionChip estado={c.estado} reaperturas={c.reaperturas} />
           <OrigenChip origen={c.origen} />
           <span>Coordinada el {formatDate(c.fechaAsignacion)}</span>
         </Stack>
@@ -268,10 +291,10 @@ export function CoordinacionDetallePage({ id, tabInicial }: { id: number; tabIni
       back={
         <>
           {volver}
-          <NavegacionDia c={c} />
+          <NavegacionDia c={c} tab={tab === 'detalle' ? undefined : tab} />
         </>
       }
-      actions={<AccionesCoordinacion c={c} onCambio={() => mutate()} />}
+      actions={<AccionesCoordinacion c={c} onCambio={(nueva) => (nueva ? mutate(nueva, { revalidate: false }) : mutate())} />}
     >
       <FichaCoordinacion c={c} />
 
@@ -296,8 +319,8 @@ export function CoordinacionDetallePage({ id, tabInicial }: { id: number; tabIni
       {tab === 'ruta' && <RutaPanel c={c} />}
       {tab === 'guias' && <GuiasHijasTabla guias={c.guias} />}
       {tab === 'mas' && <MasDatosPanel c={c} admin={admin} />}
-      {tab === 'validacion' && admin && <ValidacionTab id={c.id} />}
-      {tab === 'ebf' && vaConEbf(c.agencia) && <EbfTab id={c.id} />}
+      {tab === 'validacion' && <ValidacionTab id={c.id} />}
+      {tab === 'ebf' && <EbfTab id={c.id} />}
     </AppPage>
   );
 }

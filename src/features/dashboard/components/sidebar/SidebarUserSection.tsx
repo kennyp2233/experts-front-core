@@ -10,7 +10,7 @@ interface SidebarUserSectionProps {
   colapsado?: boolean;
 }
 
-const avatarSx = { width: 32, height: 32, fontSize: '0.8125rem', fontWeight: 600, bgcolor: 'action.selected', color: 'primary.dark' } as const;
+const avatarSx = { width: 32, height: 32, fontSize: '0.8125rem', fontWeight: 600, bgcolor: 'action.selected', color: 'text.primary' } as const;
 
 /** Usuario y salir en una sola fila (salir en gris: no es una acción de riesgo). */
 export function SidebarUserSection({

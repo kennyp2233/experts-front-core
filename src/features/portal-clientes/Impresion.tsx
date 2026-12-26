@@ -3,6 +3,7 @@
 import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
 import { Print as ImprimirIcon } from '@mui/icons-material';
 import { getErrorMessage } from '@/shared/utils';
+import { BotonCerrar, useTituloPestana } from '@/features/operacion/components/impresion/BarraImpresion';
 import {
   armarLiquidacion,
   COLUMNAS_COBRO,
@@ -53,7 +54,7 @@ const CSS = `
 }
 `;
 
-function Barra({ titulo, listo }: { titulo: string; listo: boolean }) {
+function Barra({ titulo, listo, volverA }: { titulo: string; listo: boolean; volverA: string }) {
   return (
     <div className="ph-barra no-imprimir">
       <Typography variant="h6" sx={{ flex: 1, color: '#000' }}>
@@ -62,7 +63,7 @@ function Barra({ titulo, listo }: { titulo: string; listo: boolean }) {
       <Button variant="contained" startIcon={<ImprimirIcon />} disabled={!listo} onClick={() => window.print()}>
         Imprimir
       </Button>
-      <Button onClick={() => window.close()}>Cerrar</Button>
+      <BotonCerrar volverA={volverA} />
     </div>
   );
 }
@@ -83,12 +84,13 @@ export function LiquidacionImpresion({ id }: { id: number }) {
   const { data: g, error, isLoading } = useGuiaCliente(id);
   const l = g?.liquidacion ?? null;
   const f = l?.clienteFactura;
+  useTituloPestana(g ? `Liquidación ${formatoGuia(g.numeroGuia)}` : 'Liquidación');
 
   return (
     <Box className="ph-fondo">
       <style>{CSS}</style>
       <style>{'@page { size: A4 portrait; margin: 12mm; }'}</style>
-      <Barra titulo={g ? `Liquidación · guía ${formatoGuia(g.numeroGuia)}` : 'Liquidación'} listo={!!l} />
+      <Barra titulo={g ? `Liquidación · guía ${formatoGuia(g.numeroGuia)}` : 'Liquidación'} listo={!!l} volverA={`/portal-clientes/guias/${id}`} />
       <Estado cargando={isLoading} error={error} mensaje="No se pudo cargar la liquidación." />
       {g && !l && (
         <Alert severity="info" sx={{ m: 3 }}>
@@ -147,12 +149,13 @@ export function LiquidacionImpresion({ id }: { id: number }) {
 export function EstadoCuentaImpresion({ desde, hasta, idCliente }: { desde: string; hasta: string; idCliente?: number }) {
   const { data, error, isLoading } = useEstadoCuenta({ desde, hasta, idCliente });
   const filas = data?.filas ?? [];
+  useTituloPestana(data ? `Estado de cuenta ${data.cliente.nombre} ${data.desde} a ${data.hasta}` : 'Estado de cuenta');
 
   return (
     <Box className="ph-fondo">
       <style>{CSS}</style>
       <style>{'@page { size: A4 landscape; margin: 8mm; }'}</style>
-      <Barra titulo="Estado de cuenta" listo={!!data && filas.length > 0} />
+      <Barra titulo="Estado de cuenta" listo={!!data && filas.length > 0} volverA="/portal-clientes/estado-cuenta" />
       <Estado cargando={isLoading} error={error} mensaje="No se pudo cargar el estado de cuenta." />
       {data && (
         <div className="ph-hoja horizontal">

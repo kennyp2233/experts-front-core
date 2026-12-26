@@ -15,8 +15,9 @@ export function MarcaExperts({ size = 32 }: { size?: number }) {
         height: size,
         flexShrink: 0,
         borderRadius: 1,
-        bgcolor: 'primary.main',
-        color: 'primary.contrastText',
+        // El naranja del logo, fijo: el del tema es más oscuro para que se lean los botones.
+        bgcolor: '#FF6B35',
+        color: '#FFFFFF',
         display: 'grid',
         placeItems: 'center',
         fontWeight: 700,

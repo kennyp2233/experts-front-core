@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -20,22 +20,14 @@ import {
   Typography,
 } from '@mui/material';
 import { object, string, ValidationError } from 'yup';
+import { useConfirmarDescarte } from '@/shared/components/ui';
 import { useToast } from '@/shared/providers';
 import { getErrorMessage } from '@/shared/utils';
 import { operacionService } from '../../services/operacion.service';
 import type { CoordinacionDetalle, VueloManifiestoDto } from '../../types/coordinacion';
 import { formatoAwb } from '../../utils/formato';
 import { vueloDesdeDetalle, vueloDto, type VueloForm } from '../coordinar/formulario';
-
-interface FilaEdicion {
-  idLinea: number;
-  finca: string;
-  producto: string;
-  cajas: number;
-  guiaHija: string;
-  factura: string;
-  nota: string;
-}
+import { conservar, filasDe, type FilaEdicion } from './filasCorreccion';
 
 const esquemaVuelo = object({
   vuelo: string().trim().max(20, 'Hasta 20 letras.'),
@@ -73,7 +65,7 @@ function cambiosVuelo(v: VueloForm, o: VueloForm): VueloManifiestoDto | undefine
  * manifiesto llega con el vuelo. Factura vacía = el número de guía hija.
  */
 export function CorregirDialog({
-  c,
+  c: actual,
   abierto,
   onCerrar,
   onCambio,
@@ -81,39 +73,45 @@ export function CorregirDialog({
   c: CoordinacionDetalle;
   abierto: boolean;
   onCerrar: () => void;
-  onCambio: () => void;
+  /** Con la guía ya leída, si se tiene. */
+  onCambio: (nueva?: CoordinacionDetalle) => void;
 }) {
   const toast = useToast();
-  const original = useMemo<FilaEdicion[]>(
-    () =>
-      c.guias.flatMap((g) =>
-        g.lineas.map((l) => ({
-          idLinea: l.id,
-          finca: g.finca ? g.finca.alias || g.finca.nombre : '',
-          producto: l.producto?.nombre ?? l.codigoProducto ?? '',
-          cajas: l.cantidadCajas,
-          guiaHija: g.numeroGuiaHija,
-          factura: l.factura && l.factura !== '0' ? l.factura : '',
-          nota: l.nota ?? '',
-        })),
-      ),
-    [c],
-  );
+  // La guía como estaba al abrir: si se vuelve a leer mientras se escribe, no se pierde lo escrito.
+  const [c, setC] = useState(actual);
+  const original = useMemo(() => filasDe(c), [c]);
   const [filas, setFilas] = useState<FilaEdicion[]>(original);
   const [nota, setNota] = useState(c.nota ?? '');
   const vueloOriginal = useMemo(() => vueloDesdeDetalle(c), [c]);
   const [vuelo, setVuelo] = useState<VueloForm>(vueloOriginal);
   const [errores, setErrores] = useState<Partial<Record<keyof VueloForm, string>>>({});
   const [grabando, setGrabando] = useState(false);
+  /** La guía cambió al grabar: se volvió a llenar y se le dice qué hacer. */
+  const [aviso, setAviso] = useState<string | null>(null);
+  // Se trae a la vista: el botón Grabar queda abajo y el aviso arriba.
+  const cajaAviso = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    cajaAviso.current?.scrollIntoView({ block: 'nearest' });
+  }, [aviso]);
 
   useEffect(() => {
     if (abierto) {
-      setFilas(original);
-      setNota(c.nota ?? '');
-      setVuelo(vueloOriginal);
+      setC(actual);
+      setFilas(filasDe(actual));
+      setNota(actual.nota ?? '');
+      setVuelo(vueloDesdeDetalle(actual));
       setErrores({});
+      setAviso(null);
     }
-  }, [abierto, original, c.nota, vueloOriginal]);
+    // Solo al abrir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abierto]);
+
+  const hayCambios =
+    nota !== (c.nota ?? '') ||
+    filas.some((f, i) => f.factura !== original[i]?.factura || f.nota !== original[i]?.nota) ||
+    (Object.keys(CAMPO_DTO) as Array<keyof VueloForm>).some((k) => vuelo[k] !== vueloOriginal[k]);
+  const { intentarCerrar, dialogo: descartar } = useConfirmarDescarte({ hayCambios, onCerrar });
 
   const cambiar = (i: number, campo: 'factura' | 'nota', valor: string) =>
     setFilas((fs) => fs.map((f, j) => (j === i ? { ...f, [campo]: valor } : f)));
@@ -143,6 +141,39 @@ export function CorregirDialog({
     );
   };
 
+  /**
+   * Si la guía cambió mientras se escribía, la vuelve a leer y rellena las filas
+   * conservando lo escrito. false = no cambió (o no se pudo leer): el error es otro.
+   */
+  const rellenar = async (error: unknown): Promise<boolean> => {
+    const nueva = await operacionService.coordinacion(c.id).catch(() => null);
+    if (!nueva) return false;
+    const nuevas = filasDe(nueva);
+    const ids = new Set(nuevas.map((f) => f.idLinea));
+    const cambiaronFilas = original.some((f) => !ids.has(f.idLinea));
+    if (!cambiaronFilas && nueva.version === c.version) return false;
+
+    const { filas: unidas, perdidas } = conservar(original, filas, nuevas);
+    const vueloNuevo = vueloDesdeDetalle(nueva);
+    const escrito = (Object.keys(CAMPO_DTO) as Array<keyof VueloForm>).filter((k) => vuelo[k] !== vueloOriginal[k]);
+    setC(nueva);
+    setFilas(unidas);
+    if (nota === (c.nota ?? '')) setNota(nueva.nota ?? '');
+    setVuelo({ ...vueloNuevo, ...Object.fromEntries(escrito.map((k) => [k, vuelo[k]])) });
+    setAviso(
+      [
+        // Si las filas cambiaron, ese es el motivo; si no, se dice además el que dio el servidor.
+        cambiaronFilas ? '' : getErrorMessage(error),
+        'La guía cambió mientras escribías. Se volvió a leer y se conservó lo que escribiste: revisa y pulsa Grabar.',
+        perdidas.length ? `Estas filas ya no están y lo escrito en ellas no se grabó: ${perdidas.join('; ')}.` : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
+    );
+    onCambio(nueva);
+    return true;
+  };
+
   const grabar = async () => {
     const manifiesto = cambiosVuelo(vuelo, vueloOriginal);
     if (manifiesto) {
@@ -169,6 +200,7 @@ export function CorregirDialog({
       return;
     }
     setGrabando(true);
+    setAviso(null);
     try {
       await operacionService.corregirCoordinacion(c.id, {
         lineas,
@@ -179,17 +211,23 @@ export function CorregirDialog({
       onCerrar();
       onCambio();
     } catch (e) {
-      toast.error(getErrorMessage(e));
+      if (!(await rellenar(e))) toast.error(getErrorMessage(e));
     } finally {
       setGrabando(false);
     }
   };
 
   return (
-    <Dialog open={abierto} onClose={grabando ? undefined : onCerrar} maxWidth="md" fullWidth>
+    <>
+    <Dialog open={abierto} onClose={grabando ? undefined : intentarCerrar} maxWidth="md" fullWidth>
       <DialogTitle>Facturas, notas y vuelo · {formatoAwb(c.numeroGuia)}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
+          {aviso && (
+            <Alert severity="warning" ref={cajaAviso}>
+              {aviso}
+            </Alert>
+          )}
           {c.estado === 'CORTADO' && (
             <Alert severity="info" variant="outlined">
               La guía está cortada: aquí solo se corrigen facturas, notas, vuelo y manifiesto (pesos y valores quedan como
@@ -267,7 +305,7 @@ export function CorregirDialog({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onCerrar} disabled={grabando}>
+        <Button onClick={intentarCerrar} disabled={grabando}>
           Cancelar
         </Button>
         <Button variant="contained" onClick={grabar} disabled={grabando} startIcon={grabando ? <CircularProgress size={16} color="inherit" /> : undefined}>
@@ -275,5 +313,7 @@ export function CorregirDialog({
         </Button>
       </DialogActions>
     </Dialog>
+    {descartar}
+    </>
   );
 }

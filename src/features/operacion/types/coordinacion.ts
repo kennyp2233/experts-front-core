@@ -40,6 +40,8 @@ export interface CoordinacionResumen {
   nota: string | null;
   /** Manifiesto aduanero, ej. "CEC-2026-5Y-050786-0043". */
   codigoManifiesto: string | null;
+  /** Última reapertura del corte; null si nunca se reabrió. */
+  reaperturas?: { motivo: string; usuario: string | null; en: string } | null;
 }
 
 export interface CoordinacionPagina {
@@ -592,6 +594,15 @@ export interface CoordinacionAnulada {
   anuladoEn: string | null;
 }
 
+/** Una anulada tal como estaba (solo lectura). `id` es el de la constancia; el de la coordinación va adentro. */
+export interface CoordinacionAnuladaDetalle {
+  id: number;
+  motivo: string | null;
+  anuladoPor: string | null;
+  anuladoEn: string;
+  coordinacion: CoordinacionDetalle;
+}
+
 /** Correcciones que se pueden hacer también después del corte. */
 export interface CorregirCoordinacionDto {
   nota?: string;
@@ -622,6 +633,15 @@ export interface TransferirLineasDto {
 /** Cuerpo de POST :id/corte. Sin `confirmarAvisos`, 409 con `avisos` si hay DAE no vigentes. */
 export interface CortarCoordinacionDto {
   confirmarAvisos?: boolean;
+  /** La versión que se mostró: si la guía cambió (una finca cargó), 409 y no se corta. */
+  version?: string;
+}
+
+/** Algo que impide cortar la guía (GET :id/falta-para-cortar). */
+export interface FaltanteCorte {
+  codigo: string;
+  mensaje: string;
+  campo?: string;
 }
 
 /** Va en la consulta de DELETE :id/corte (`?motivo=`), mínimo 5 caracteres. */

@@ -2,7 +2,7 @@
 
 import useSWR from 'swr';
 import { documentosComercialesService, type GuiasHijasCliente } from '../../services/documentos-comerciales.service';
-import { HojaImpresion } from './BarraImpresion';
+import { HojaImpresion, tituloConGuia } from './BarraImpresion';
 
 const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
@@ -189,6 +189,8 @@ export function GuiasHijasClienteImpresion({ id }: { id: number }) {
   return (
     <HojaImpresion
       titulo={`Guía hija a nombre del cliente${d ? ` · guía ${d.numero}` : ''}`}
+      tituloPestana={tituloConGuia('Guía hija a nombre del cliente', d?.numero)}
+      volverA={`/operacion/coordinaciones/${id}`}
       listo={!!d}
       error={error}
       cargando={isLoading && !d}

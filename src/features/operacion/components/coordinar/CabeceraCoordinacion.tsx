@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
 import {
   Accordion,
   AccordionDetails,
@@ -17,12 +16,14 @@ import {
   Typography,
 } from '@mui/material';
 import { ContentCopy as CopiarIcon, ExpandMore as AbrirIcon } from '@mui/icons-material';
+import { CampoFecha } from '@/shared/components/ui';
 import { formatDateTime } from '@/shared/utils';
 import { useVuelosDelDia } from '../../hooks/useCoordinaciones';
 import type { JuegoVuelo } from '../../services/operacion.service';
 import type { Opcion, TipoTramo } from '../../types/coordinacion';
 import { formatoAwb } from '../../utils/formato';
-import { aLocal, type CabeceraForm, ID_CAMPO, rutaVacia, tipoSegunRuta } from './formulario';
+import { aLocal, avisoFechaVuelo, type CabeceraForm, ID_CAMPO, rutaVacia, tipoSegunRuta } from './formulario';
+import { GuiaNoLibre } from './GuiaNoLibre';
 import { OpcionAutocomplete } from './OpcionAutocomplete';
 
 interface Props {
@@ -145,6 +146,8 @@ export function CabeceraCoordinacion({ valor: c, onChange, onConsignatario, erro
   const rutaPropia = cargada && !igualAerolinea;
   const tipoRuta = tipoSegunRuta(c.ruta, porDefecto);
 
+  const avisoFecha = avisoFechaVuelo(c.fechaVuelo);
+
   const copiarVuelo = (j: JuegoVuelo) => {
     const tipo = j.tipo?.trim().toUpperCase() ?? '';
     onChange({
@@ -195,11 +198,7 @@ export function CabeceraCoordinacion({ valor: c, onChange, onConsignatario, erro
             idAerolinea={c.idAerolinea}
             placeholder="Número de guía"
             mostrarDetalle
-            sinResultados={
-              <span>
-                No hay guías libres. Se ingresan en <Link href="/operacion/guias/ingresos">Ingreso de guías</Link>.
-              </span>
-            }
+            sinResultados={(buscado) => <GuiaNoLibre buscado={buscado} idAerolinea={c.idAerolinea} idActual={idActual} />}
             onChange={(id, o: Opcion | null) =>
               onChange({
                 idGuiaMadre: id,
@@ -209,17 +208,17 @@ export function CabeceraCoordinacion({ valor: c, onChange, onConsignatario, erro
           />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, md: 2 }}>
-          <TextField
+          <CampoFecha
             id={ID_CAMPO.fecha}
-            type="date"
             size="small"
             fullWidth
             required
             error={errores.has(ID_CAMPO.fecha)}
             label="Fecha de vuelo"
             value={c.fechaVuelo}
-            onChange={(e) => onChange({ fechaVuelo: e.target.value })}
-            slotProps={{ inputLabel: { shrink: true } }}
+            onChange={(fechaVuelo) => onChange({ fechaVuelo })}
+            helperText={avisoFecha ?? undefined}
+            slotProps={{ inputLabel: { shrink: true }, formHelperText: { sx: { mx: 0, color: 'warning.dark' } } }}
           />
         </Grid>
 

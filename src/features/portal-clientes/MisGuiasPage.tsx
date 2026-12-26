@@ -26,6 +26,7 @@ import {
   Typography,
 } from '@mui/material';
 import { Search as BuscarIcon } from '@mui/icons-material';
+import { CampoFecha } from '@/shared/components/ui';
 import { getErrorMessage } from '@/shared/utils';
 import { fechaCorta, formatoGuia, type GuiaLista, nombreEstado, num, useGuiasCliente } from './portal';
 
@@ -92,24 +93,24 @@ export function MisGuiasPage() {
               },
             }}
           />
-          <TextField
+          <CampoFecha
             size="small"
-            type="date"
+            permiteVacio
             label="Vuelo desde"
             value={desde}
-            onChange={(e) => {
-              setDesde(e.target.value);
+            onChange={(v) => {
+              setDesde(v);
               setPage(1);
             }}
             slotProps={{ inputLabel: { shrink: true } }}
           />
-          <TextField
+          <CampoFecha
             size="small"
-            type="date"
+            permiteVacio
             label="Vuelo hasta"
             value={hasta}
-            onChange={(e) => {
-              setHasta(e.target.value);
+            onChange={(v) => {
+              setHasta(v);
               setPage(1);
             }}
             slotProps={{ inputLabel: { shrink: true } }}

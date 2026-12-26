@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import {
+  Alert,
   Box,
   Button,
   FormControlLabel,
@@ -20,7 +21,7 @@ import {
   Typography,
 } from '@mui/material';
 import { Refresh as RecalcularIcon } from '@mui/icons-material';
-import { formatDate } from '@/shared/utils';
+import { formatDate, leerNumero, toIsoDate } from '@/shared/utils';
 import {
   CODIGOS_AGENCIA,
   CONCEPTOS_AEROLINEA,
@@ -31,7 +32,7 @@ import {
   type ValoresLiquidacion,
 } from '../../types/coordinacion';
 import { formatoAwb, num, tarifa, usd } from '../../utils/formato';
-import { type LiquidacionForm, numero, texto } from './formulario';
+import { type CampoAerolinea, ID_CAMPO, type LiquidacionForm, numero, texto } from './formulario';
 
 type Campo = keyof ValoresLiquidacion;
 
@@ -63,7 +64,14 @@ interface Props {
   pesoBruto: number | undefined;
   /** Copia tarifa y conceptos de la aerolínea (ya calculados sobre el peso actual). */
   onSugerir?: () => void;
-  liqAuto: boolean;
+  /** Tarifa y cargos que puso una persona (los demás van en cursiva y siguen a la aerolínea y al peso). */
+  editados: Partial<Record<CampoAerolinea, true>>;
+  /** Cargos por kg que no son los de la aerolínea para el peso de ahora. */
+  fueraDePeso: CampoAerolinea[];
+  /** Vuelve a calcular solo esos cargos. */
+  onRecalcularCargos: (campos: CampoAerolinea[]) => void;
+  /** El cálculo falló o hay un número mal escrito: los totales son los de antes. */
+  desactualizada: boolean;
   handlingAuto: boolean;
   /** Cobro al cliente propuesto (en cursiva) mientras no se edite. */
   clienteAuto: boolean;
@@ -84,7 +92,9 @@ function Entrada({
   auto,
   label,
   error,
+  id,
 }: {
+  id: string;
   value: string | undefined;
   onChange: (v: string) => void;
   placeholder?: string;
@@ -92,14 +102,16 @@ function Entrada({
   label: string;
   error?: string | null;
 }) {
+  const problema = leerNumero(value).error ?? error;
   return (
     <TextField
+      id={id}
       size="small"
       fullWidth
       value={value ?? ''}
       placeholder={placeholder}
-      error={!!error}
-      helperText={error || undefined}
+      error={!!problema}
+      helperText={problema || undefined}
       onChange={(e) => onChange(e.target.value)}
       slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': label } }}
       sx={{
@@ -114,6 +126,13 @@ function Entrada({
     />
   );
 }
+
+/** El cobro propuesto sale de una guía de hace más de 6 meses. */
+const esViejo = (fecha: string) => {
+  const limite = new Date();
+  limite.setMonth(limite.getMonth() - 6);
+  return fecha.slice(0, 10) < toIsoDate(limite);
+};
 
 const signo = (n: number | null | undefined, fmt: (x: number) => string) =>
   n === null || n === undefined || Math.abs(n) < 0.005 ? '' : `${n > 0 ? '+' : '−'}${fmt(Math.abs(n))}`;
@@ -188,7 +207,10 @@ export function LiquidacionEditor({
   diferencia,
   pesoBruto,
   onSugerir,
-  liqAuto,
+  editados,
+  fueraDePeso,
+  onRecalcularCargos,
+  desactualizada,
   handlingAuto,
   clienteAuto,
   propuestaCliente,
@@ -237,6 +259,7 @@ export function LiquidacionEditor({
       </TableCell>
       <TableCell>
         <Entrada
+          id={ID_CAMPO.liquidacion(k, 'guia')}
           label={`${etiqueta} guía madre`}
           value={a[k]}
           auto={opts.auto}
@@ -248,6 +271,7 @@ export function LiquidacionEditor({
         <>
           <TableCell>
             <Entrada
+              id={ID_CAMPO.liquidacion(k, 'cliente')}
               label={`${etiqueta} cliente`}
               value={c[k]}
               auto={clienteAuto}
@@ -264,7 +288,9 @@ export function LiquidacionEditor({
   );
 
   const calculada = (etiqueta: string, va: number | null | undefined, vc: number | null | undefined, dif: number | null | undefined, fuerte = false) => (
-    <TableRow sx={{ '& td': { fontWeight: fuerte ? 700 : 600, fontSize: fuerte ? '1rem' : undefined } }}>
+    <TableRow
+      sx={{ '& td': { fontWeight: fuerte ? 700 : 600, fontSize: fuerte ? '1rem' : undefined }, opacity: desactualizada ? 0.5 : undefined }}
+    >
       <TableCell>{etiqueta}</TableCell>
       <TableCell align="right" sx={{ ...nums, pr: 2 }}>{usd(va)}</TableCell>
       {conCliente && (
@@ -293,6 +319,16 @@ export function LiquidacionEditor({
     </TableRow>
   );
 
+  const nombreConcepto = (k: ConceptoAerolineaCampo) =>
+    abreviatura(k) ? `${NOMBRE_CONCEPTO[k]} (${abreviatura(k)})` : NOMBRE_CONCEPTO[k];
+  // "Combustible y seguridad"
+  const nombresFuera = fueraDePeso
+    .map((k) => (k in NOMBRE_CONCEPTO ? NOMBRE_CONCEPTO[k as ConceptoAerolineaCampo] : k.toUpperCase()))
+    .map((n, i) => (i === 0 || n === 'IVA' ? n : n.charAt(0).toLowerCase() + n.slice(1)));
+  const listaFuera =
+    nombresFuera.length > 1 ? `${nombresFuera.slice(0, -1).join(', ')} y ${nombresFuera[nombresFuera.length - 1]}` : nombresFuera[0];
+  const propuestaVieja = conCliente && propuestaCliente && esViejo(propuestaCliente.fechaVuelo) ? propuestaCliente : null;
+
   const resta = (x: number | null | undefined, y: number | null | undefined) =>
     x === null || x === undefined || y === null || y === undefined ? null : x - y;
 
@@ -306,7 +342,7 @@ export function LiquidacionEditor({
           <Typography variant="caption" color="text.secondary" component="div">
             La ganancia es la diferencia entre lo que se cobra al cliente y lo que cobra la aerolínea.
           </Typography>
-          {conCliente && propuestaCliente && (
+          {conCliente && propuestaCliente && !propuestaVieja && (
             <Typography variant="caption" color="text.secondary" component="div">
               Cobro al cliente propuesto (en cursiva) de la última guía de esta marca: {propuestaCliente.numeroGuia ?? '—'} del{' '}
               {formatDate(propuestaCliente.fechaVuelo)}. Revisa sobre todo Transport, que varía.
@@ -331,6 +367,26 @@ export function LiquidacionEditor({
         </Stack>
       </Stack>
 
+      {propuestaVieja && (
+        <Alert severity="warning" sx={{ mb: 1 }}>
+          El cobro al cliente propuesto (en cursiva) es de hace más de 6 meses: guía {formatoAwb(propuestaVieja.numeroGuia)} del{' '}
+          <strong>{formatDate(propuestaVieja.fechaVuelo)}</strong>. Revisa la tarifa y los cargos antes de grabar.
+        </Alert>
+      )}
+      {fueraDePeso.length > 0 && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 1 }}
+          action={
+            <Button color="inherit" size="small" onClick={() => onRecalcularCargos(fueraDePeso)}>
+              Recalcular
+            </Button>
+          }
+        >
+          {listaFuera} {fueraDePeso.length > 1 ? 'no corresponden' : 'no corresponde'} a este peso.
+        </Alert>
+      )}
+
       <TableContainer>
         <Table size="small" sx={{ '& td, & th': { borderBottom: 'none', py: 0.5 }, minWidth: conCliente ? 640 : 380 }}>
           <colgroup>
@@ -354,17 +410,17 @@ export function LiquidacionEditor({
               fmt: (x) => `${num(x)} kg`,
               error: errorPesoCobrable,
             })}
-            {fila('tarifa', 'Tarifa por kg', { auto: liqAuto, fmt: (x) => `${tarifa(x)}/kg` })}
+            {fila('tarifa', 'Tarifa por kg', { auto: !editados.tarifa, fmt: (x) => `${tarifa(x)}/kg` })}
             {calculada('Flete', ra?.flete, rc?.flete, diferencia?.flete)}
 
             {grupo('Cargos de aerolínea (due carrier)')}
             {conceptos.map((k) =>
-              fila(k, abreviatura(k) ? `${NOMBRE_CONCEPTO[k]} (${abreviatura(k)})` : NOMBRE_CONCEPTO[k], {
-                auto: liqAuto,
+              fila(k, nombreConcepto(k), {
+                auto: !editados[k],
                 ayuda: ayudaConcepto(k),
               }),
             )}
-            {fila('iva', 'IVA')}
+            {fila('iva', 'IVA', { auto: !editados.iva })}
             {calculada('Subtotal aerolínea', ra?.dueCarrier, rc?.dueCarrier, resta(rc?.dueCarrier, ra?.dueCarrier))}
 
             {grupo('Cargos de agencia (due agent)', conCliente ? '· normalmente van solo en el cobro al cliente' : undefined)}
@@ -396,6 +452,7 @@ export function LiquidacionEditor({
               {conCliente && <TableCell />}
               <TableCell>
                 <Entrada
+                  id={ID_CAMPO.liquidacion('aux3Handling', 'guia')}
                   label="Handling al cliente"
                   value={a.aux3Handling}
                   auto={handlingAuto}

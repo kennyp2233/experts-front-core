@@ -4,7 +4,7 @@ import { useState } from 'react';
 import useSWR from 'swr';
 import { ToggleButton, ToggleButtonGroup } from '@mui/material';
 import api from '@/shared/services/api';
-import { HojaImpresion } from './BarraImpresion';
+import { HojaImpresion, tituloConGuia } from './BarraImpresion';
 
 type Exportador = 'cliente' | 'agencia';
 type Cantidad = 'piezas' | 'fulls';
@@ -91,6 +91,8 @@ export function FormaAImpresion({ id }: { id: number }) {
   return (
     <HojaImpresion
       titulo={`Form A${d ? ` · guía ${d.awb}` : ''}`}
+      tituloPestana={tituloConGuia('Form A', d?.awb)}
+      volverA={`/operacion/coordinaciones/${id}`}
       opciones={
         <>
           <ToggleButtonGroup exclusive value={exportador} onChange={(_, v: Exportador | null) => v && setExportador(v)} aria-label="Exportador">

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import useSWR from 'swr';
 import {
   Alert,
+  Box,
   Button,
   Chip,
   CircularProgress,
@@ -35,10 +36,21 @@ const nums = { fontVariantNumeric: 'tabular-nums' } as const;
  * finca, como lo arma FlowerCargo. El botón que lo abre está en las acciones
  * de la coordinación.
  */
-export function ArchivoFlowerCargo({ c, abierto, onCerrar }: { c: CoordinacionDetalle; abierto: boolean; onCerrar: () => void }) {
+export function ArchivoFlowerCargo({
+  c,
+  abierto,
+  onCerrar,
+  onCompletar,
+}: {
+  c: CoordinacionDetalle;
+  abierto: boolean;
+  onCerrar: () => void;
+  /** Abre «Facturas, notas y vuelo», donde se escriben el vuelo y el manifiesto. Sin ella no se ofrece. */
+  onCompletar?: () => void;
+}) {
   const toast = useToast();
   const [bajando, setBajando] = useState(false);
-  const { data, error, isLoading } = useSWR(abierto ? ['operacion/flowercargo', c.id] : null, () =>
+  const { data, error, isLoading } = useSWR(abierto ? ['operacion/flowercargo', c.id, c.version] : null, () =>
     operacionService.archivoFlowerCargo(c.id),
   );
 
@@ -54,6 +66,12 @@ export function ArchivoFlowerCargo({ c, abierto, onCerrar }: { c: CoordinacionDe
     }
   };
 
+  // Las DAE distintas de un mismo RUC son para revisar; lo demás son datos que le faltan al archivo.
+  const faltan = data?.advertencias.filter((a) => !/DAE distintas/.test(a)) ?? [];
+  const revisar = data?.advertencias.filter((a) => !faltan.includes(a)) ?? [];
+  const sinFilas = data?.filas.length === 0;
+  const completar = data && !sinFilas && (!c.manifiesto?.numero || !c.manifiesto?.secuencial) ? onCompletar : undefined;
+
   const piezas = data?.filas.reduce((a, f) => a + f.piezas, 0) ?? 0;
   const kg = data?.filas.reduce((a, f) => a + f.kg, 0) ?? 0;
 
@@ -68,9 +86,21 @@ export function ArchivoFlowerCargo({ c, abierto, onCerrar }: { c: CoordinacionDe
             <Stack spacing={1.5}>
               <Typography variant="body2" color="text.secondary">
                 Una línea por RUC de finca, con nuestros números de guía hija, nuestro peso y el consignatario de la
-                marca. Se descarga listo para enviar: no hace falta abrirlo ni corregirlo.
+                marca.
+                {!sinFilas && faltan.length === 0 && ' Se descarga listo para enviar: no hace falta abrirlo ni corregirlo.'}
               </Typography>
-              {data.advertencias.map((a) => (
+              {(sinFilas || faltan.length > 0) && (
+                <Alert severity="warning">
+                  Todavía no está listo para enviar.
+                  <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
+                    {sinFilas && <li>La guía no tiene guías hijas.</li>}
+                    {faltan.map((a) => (
+                      <li key={a}>{a}</li>
+                    ))}
+                  </Box>
+                </Alert>
+              )}
+              {revisar.map((a) => (
                 <Alert key={a} severity="warning" variant="outlined">
                   {a}
                 </Alert>
@@ -120,13 +150,18 @@ export function ArchivoFlowerCargo({ c, abierto, onCerrar }: { c: CoordinacionDe
         <DialogActions>
           <Button onClick={onCerrar}>Cerrar</Button>
           <Button
-            variant="contained"
+            variant={completar ? 'outlined' : 'contained'}
             startIcon={bajando ? <CircularProgress size={16} color="inherit" /> : <DescargarIcon />}
             disabled={!data || bajando}
             onClick={descargar}
           >
-            Descargar archivo
+            {faltan.length > 0 || sinFilas ? 'Descargar así' : 'Descargar archivo'}
           </Button>
+          {completar && (
+            <Button variant="contained" onClick={completar}>
+              Completar vuelo y manifiesto
+            </Button>
+          )}
         </DialogActions>
       </Dialog>
     </>

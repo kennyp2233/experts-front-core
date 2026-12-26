@@ -1,10 +1,11 @@
 "use client";
 
-import { createContext, useContext, ReactNode } from 'react';
+import { createContext, useContext, useEffect, ReactNode } from 'react';
 import { useUser } from './useUser';
 import { useLogin } from './useLogin';
 import { useLogout } from './useLogout';
 import { use2FA } from './use2FA';
+import { marcarSesionAbierta } from '../utils/sesion';
 import type {
   LoginRequest,
   AuthResponse,
@@ -23,6 +24,8 @@ interface AuthContextType {
    */
   isLoading: boolean;
   isAuthenticated: boolean;
+  /** El servidor rechazó la sesión (401). */
+  sesionRechazada: boolean;
 
   /** Returns the AuthResponse so callers can inspect `requires2FA` without waiting for re-render. */
   login: (credentials: LoginRequest) => Promise<AuthResponse>;
@@ -41,7 +44,12 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const { user, hasSettled, isAuthenticated } = useUser();
+  const { user, hasSettled, isAuthenticated, error } = useUser();
+  const sesionRechazada = (error as { response?: { status?: number } } | undefined)?.response?.status === 401;
+
+  useEffect(() => {
+    if (isAuthenticated) marcarSesionAbierta();
+  }, [isAuthenticated]);
 
   const {
     login,
@@ -96,6 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isMutating,
     isLoading: isAuthLoading || isMutating,
     isAuthenticated,
+    sesionRechazada,
     login: loginWrapper,
     requires2FA,
     tempToken,

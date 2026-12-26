@@ -5,6 +5,7 @@ import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/ma
 import { Print as ImprimirIcon } from '@mui/icons-material';
 import api from '@/shared/services/api';
 import { getErrorMessage } from '@/shared/utils';
+import { BotonCerrar, tituloConGuia, useTituloPestana } from './BarraImpresion';
 
 interface GuiaHijaImpresion {
   numero: string;
@@ -198,6 +199,8 @@ export function GuiasHijasImpresion({ id, guiaHija, url }: { id: number; guiaHij
   const { data, error, isLoading } = useSWR<Impresion>(['operacion/impresion-hijas', id, guiaHija, url], async () =>
     (await api.get(url ?? `/operacion/coordinaciones/${id}/guias-hijas/impresion`, { params: guiaHija ? { guiaHija } : {} })).data,
   );
+  const unaHija = guiaHija ? data?.guias[0]?.numero : undefined;
+  useTituloPestana(tituloConGuia(unaHija ? `Guía hija ${unaHija}` : 'Guías hijas', data?.mawb));
 
   return (
     <Box className="hawb-raiz" sx={{ bgcolor: '#e5e7eb', minHeight: '100vh' }}>
@@ -215,7 +218,7 @@ export function GuiasHijasImpresion({ id, guiaHija, url }: { id: number; guiaHij
         <Button variant="contained" startIcon={<ImprimirIcon />} disabled={!data} onClick={() => window.print()}>
           Imprimir
         </Button>
-        <Button onClick={() => window.close()}>Cerrar</Button>
+        <BotonCerrar volverA={url ? `/portal-clientes/guias/${id}` : `/operacion/coordinaciones/${id}`} />
       </Stack>
       {error && (
         <Alert severity="error" sx={{ m: 3 }} className="no-imprimir">

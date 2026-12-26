@@ -20,7 +20,7 @@ import {
 import { Send as SendIcon, Calculate as CalcIcon } from '@mui/icons-material';
 import Link from 'next/link';
 import { useSWRConfig } from 'swr';
-import { formatDate, getErrorMessage } from '@/shared/utils';
+import { formatDate } from '@/shared/utils';
 import {
   useCreateForm,
   useCoordinarSubmit,
@@ -37,6 +37,7 @@ import type {
 } from '../types/coordinar';
 import { ebfCoordinarService, type ConfirmacionEbf } from '../services/ebf-coordinar.service';
 import { ConfirmacionEscrituraEbf, motivoValido } from './DeleteCoordinacionDialog';
+import { mensajeEbf } from '../utils/errores';
 import { ebfService } from '../services/ebf.service';
 import { coordinacionesKey } from '../hooks/useEbf';
 
@@ -271,7 +272,7 @@ export function NuevaCoordinacionForm() {
                 </Button>
               }
             >
-              No se pudieron cargar las opciones del portal EBF. {getErrorMessage(cascadeError)}
+              No se pudieron cargar las opciones del portal EBF. {mensajeEbf(cascadeError)}
             </Alert>
           ) : exportadoresVacios ? (
             <Alert
@@ -451,7 +452,7 @@ export function NuevaCoordinacionForm() {
             {specError ? (
               <Alert severity="error" sx={{ mt: 2 }}>
                 No se pudo cargar el formulario de producto y cajas.{' '}
-                {getErrorMessage(specError)}
+                {mensajeEbf(specError)}
               </Alert>
             ) : loadingSpec ? (
               <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
@@ -618,11 +619,12 @@ export function NuevaCoordinacionForm() {
         )}
         <Button
           variant="contained"
+          color="info"
           startIcon={submitting ? <CircularProgress size={16} /> : <SendIcon />}
           disabled={!canSubmit}
           onClick={onSubmit}
         >
-          {submitting ? 'Enviando…' : 'Crear coordinación'}
+          {submitting ? 'Enviando…' : 'Crear coordinación en EBF'}
         </Button>
       </Stack>
 
@@ -641,7 +643,7 @@ export function NuevaCoordinacionForm() {
               color="inherit"
               sx={{ mt: 0.5 }}
             >
-              Ver coordinaciones
+              Ver coordinaciones en EBF
             </Button>
           )}
           {result.errors && result.errors.length > 0 && (
@@ -663,7 +665,7 @@ export function NuevaCoordinacionForm() {
       {submitError && (
         <Alert severity="error">
           <AlertTitle>No se pudo enviar la coordinación</AlertTitle>
-          {getErrorMessage(submitError)}
+          {mensajeEbf(submitError, { escritura: true })}
         </Alert>
       )}
     </Stack>

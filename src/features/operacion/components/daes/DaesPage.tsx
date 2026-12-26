@@ -391,6 +391,7 @@ export function DaesPage() {
         emptyMessage={
           todas ? 'No hay DAE con esos filtros.' : 'No hay DAE activas con esos filtros. Marca "Incluir inactivas y vencidas" para ver las demás.'
         }
+        consulta={JSON.stringify([idFinca, q, todas])}
         pagination={{
           page,
           hasNextPage: page * POR_PAGINA < (daes?.total ?? 0),

@@ -1,5 +1,6 @@
 import axios, { AxiosError, AxiosRequestConfig } from 'axios';
 import { logger } from '../utils/logger';
+import { urlDeIngreso } from '../../features/auth/utils/sesion';
 
 const apiLogger = logger.createChild('API');
 
@@ -9,22 +10,10 @@ const API_VERSION = 'v1';
 const TOKEN_REFRESHED_HEADER = 'x-token-refreshed';
 const LEGACY_REFRESH_BODY = 'Token refresh succeeded, retry request';
 
-// Use sessionStorage to prevent multiple logout calls (SSR-safe)
-const LOGOUT_FLAG_KEY = '__is_logging_out__';
-
-const isLoggingOut = () => {
-  if (typeof window === 'undefined') return false;
-  return sessionStorage.getItem(LOGOUT_FLAG_KEY) === 'true';
-};
-
-const setLoggingOut = (value: boolean) => {
-  if (typeof window === 'undefined') return;
-  if (value) {
-    sessionStorage.setItem(LOGOUT_FLAG_KEY, 'true');
-  } else {
-    sessionStorage.removeItem(LOGOUT_FLAG_KEY);
-  }
-};
+// Evita cerrar la sesión varias veces a la vez. Vive en memoria: al cargar el
+// ingreso la página empieza de cero (guardado en el navegador quedaba puesto y
+// el siguiente vencimiento ya no redirigía).
+let saliendo = false;
 
 /**
  * Timeout global. Subido de 10s a 30s porque varios endpoints del back
@@ -104,10 +93,10 @@ api.interceptors.response.use(
       !isProfileEndpoint &&
       !is2FAEndpoint &&
       !isOnAuthPage &&
-      !isLoggingOut()
+      !saliendo
     ) {
       apiLogger.warn('401 Unauthorized - initiating logout', { url });
-      setLoggingOut(true);
+      saliendo = true;
 
       try {
         // Use a raw axios so this interceptor doesn't fire recursively
@@ -119,11 +108,14 @@ api.interceptors.response.use(
       }
 
       if (typeof window !== 'undefined') {
-        window.location.href = '/auth';
+        // Con la dirección de vuelta y, si la sesión venció, el aviso.
+        window.location.href = urlDeIngreso(true);
       }
 
       // Safety: reset flag in case redirect was blocked
-      setTimeout(() => setLoggingOut(false), 1000);
+      setTimeout(() => {
+        saliendo = false;
+      }, 1000);
     }
 
     return Promise.reject(error);

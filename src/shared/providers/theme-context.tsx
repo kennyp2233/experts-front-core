@@ -32,7 +32,12 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   // Load theme from localStorage on mount
   useEffect(() => {
     setMounted(true);
-    const savedMode = localStorage.getItem('theme-mode') as ThemeMode;
+    let savedMode: ThemeMode | null = null;
+    try {
+      savedMode = localStorage.getItem('theme-mode') as ThemeMode | null;
+    } catch {
+      // Almacenamiento bloqueado: se queda el tema del sistema.
+    }
     if (savedMode) {
       setModeState(savedMode);
     }
@@ -41,7 +46,11 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   // Save theme to localStorage when it changes
   const setMode = (newMode: ThemeMode) => {
     setModeState(newMode);
-    localStorage.setItem('theme-mode', newMode);
+    try {
+      localStorage.setItem('theme-mode', newMode);
+    } catch {
+      // Almacenamiento lleno o bloqueado: el tema dura hasta recargar.
+    }
   };
 
   // Toggle between light and dark (ignoring system)

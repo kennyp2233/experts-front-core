@@ -5,6 +5,7 @@ import { Chip, Stack } from '@mui/material';
 import { DataTable, type DataTableColumn } from '@/shared/components/ui';
 import { daysFromToday, formatDateTime, parseDate } from '@/shared/utils';
 import { useDaes } from '../hooks/useEbf';
+import { mensajeEbf } from '../utils/errores';
 import type { DaeListItem } from '../types/dae';
 
 /** Días antes del fin de vigencia en que se avisa. */
@@ -212,7 +213,7 @@ export function DaesTable() {
       rows={data?.items ?? []}
       getRowId={(r, i) => `${i}-${Object.values(r.raw).slice(0, 3).join('|')}`}
       loading={isValidating || refreshing}
-      error={error ?? refreshError}
+      error={error || refreshError ? mensajeEbf(error ?? refreshError) : undefined}
       onRetry={() => (error ? mutate() : refresh())}
       onRefresh={refresh}
       searchable

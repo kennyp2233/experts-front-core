@@ -2,12 +2,20 @@
 
 import { Chip, Tooltip } from '@mui/material';
 import { CheckCircle, ErrorOutline, HourglassEmpty } from '@mui/icons-material';
-import { getErrorMessage } from '@/shared/utils';
+import { useCustomerHealth } from '../hooks/useCustomerAwbs';
 import { useEbfHealth } from '../hooks/useEbf';
+import { mensajeEbf } from '../utils/errores';
 
 export function EbfHealthBadge() {
-  const { ok, error, isLoading } = useEbfHealth();
+  return <ConexionChip {...useEbfHealth()} />;
+}
 
+/** El de las AWBs: esa pantalla entra a EBF con la cuenta de cliente. */
+export function EbfClienteHealthBadge() {
+  return <ConexionChip {...useCustomerHealth()} />;
+}
+
+function ConexionChip({ ok, error, isLoading }: { ok: boolean; error?: unknown; isLoading: boolean }) {
   if (isLoading) {
     return (
       <Chip
@@ -22,15 +30,11 @@ export function EbfHealthBadge() {
   if (error || !ok) {
     return (
       <Tooltip
-        title={
-          error
-            ? `No hay conexión con el portal EBF. ${getErrorMessage(error)}`
-            : 'No hay sesión activa con el portal EBF.'
-        }
+        title={error ? mensajeEbf(error) : 'No hay sesión activa con el portal EBF.'}
       >
         <Chip
           icon={<ErrorOutline />}
-          label="EBF: sin sesión"
+          label="EBF: sin conexión"
           size="small"
           color="error"
         />

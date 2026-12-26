@@ -1,6 +1,7 @@
 'use client';
 
-import { Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip } from '@mui/material';
+import { Stack, ToggleButton, ToggleButtonGroup, Tooltip } from '@mui/material';
+import { CampoFecha } from '@/shared/components/ui';
 import { ATAJOS_PERIODO, hoyIso, type Periodo } from '../../utils/cuentas';
 
 interface Props {
@@ -20,21 +21,19 @@ export function PeriodoSelector({ desde, hasta, onChange }: Props) {
   const activo = rangos.find((a) => a.r.desde === desde && a.r.hasta === hasta)?.clave ?? null;
   return (
     <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1} alignItems="center">
-      <TextField
-        type="date"
+      <CampoFecha
         size="small"
         label="Vuelos desde"
         value={desde}
-        onChange={(e) => e.target.value && onChange({ desde: e.target.value, hasta: hasta < e.target.value ? e.target.value : hasta })}
+        onChange={(v) => onChange({ desde: v, hasta: hasta < v ? v : hasta })}
         slotProps={{ inputLabel: { shrink: true } }}
         sx={{ width: 160 }}
       />
-      <TextField
-        type="date"
+      <CampoFecha
         size="small"
         label="Hasta"
         value={hasta}
-        onChange={(e) => e.target.value && onChange({ desde: desde > e.target.value ? e.target.value : desde, hasta: e.target.value })}
+        onChange={(v) => onChange({ desde: desde > v ? v : desde, hasta: v })}
         slotProps={{ inputLabel: { shrink: true } }}
         sx={{ width: 160 }}
       />

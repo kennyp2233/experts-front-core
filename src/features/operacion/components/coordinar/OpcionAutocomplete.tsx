@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { Autocomplete, Box, TextField, Typography } from '@mui/material';
 import { operacionService } from '../../services/operacion.service';
@@ -21,12 +21,16 @@ interface Props {
   conCodigo?: boolean;
   /** Sin etiqueta visible (dentro de una tabla); `label` queda como aria-label. */
   sinEtiqueta?: boolean;
+  /** Sin la flecha ni la X, para que se lea el nombre en una columna angosta (se abre con un clic y se vacía borrando). */
+  compacto?: boolean;
   /** Id del input (para llevar la pantalla hasta el campo). */
   id?: string;
   /** Debajo del campo, el detalle de la opción elegida (p. ej. el cliente de la marca). */
   mostrarDetalle?: boolean;
   /** Qué decir cuando la búsqueda no trae nada (default "Sin resultados"). */
-  sinResultados?: React.ReactNode;
+  sinResultados?: React.ReactNode | ((buscado: string) => React.ReactNode);
+  /** Arranca con el cursor aquí (en un diálogo). */
+  autoFocus?: boolean;
   /** Solo guías: las libres de esta aerolínea (como el combo del sistema viejo). */
   idAerolinea?: number | null;
   /** Opciones que van primero, en su propio grupo y en este orden (p. ej. los productos de la finca). */
@@ -74,9 +78,11 @@ export function OpcionAutocomplete({
   placeholder,
   conCodigo = false,
   sinEtiqueta = false,
+  compacto = false,
   id,
   mostrarDetalle = false,
   sinResultados = 'Sin resultados',
+  autoFocus,
   idAerolinea,
   primero,
 }: Props) {
@@ -103,6 +109,17 @@ export function OpcionAutocomplete({
     { revalidateOnFocus: false },
   );
   const actual = value === null ? null : elegida?.id === value ? elegida : (porId?.find((o) => o.id === value) ?? null);
+
+  // Llegó una propuesta con el cursor en el campo: queda seleccionada, para que lo que se escriba la reemplace.
+  const campo = useRef<HTMLInputElement>(null);
+  const propuesto = actual && elegida?.id !== actual.id ? actual.id : null;
+  useEffect(() => {
+    if (propuesto === null || document.activeElement !== campo.current) return;
+    const t = setTimeout(() => {
+      if (document.activeElement === campo.current) campo.current?.select();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [propuesto]);
 
   const idsPrimero = primero?.ids.length ? primero.ids : null;
   const { data: opcionesPrimero } = useSWR(
@@ -142,6 +159,13 @@ export function OpcionAutocomplete({
       loading={isLoading || pendiente}
       loadingText="Buscando…"
       disabled={disabled}
+      {...(compacto
+        ? {
+            forcePopupIcon: false,
+            slotProps: { clearIndicator: { sx: { display: 'none' } } },
+            sx: { '&&& .MuiOutlinedInput-root': { pr: 0.5 } },
+          }
+        : {})}
       filterOptions={(xs) => xs.filter((o) => visibles.has(o.id))}
       groupBy={primero && delGrupo.size ? (o) => (delGrupo.has(o.id) ? primero.titulo : primero.resto) : undefined}
       autoHighlight={texto !== ''}
@@ -163,7 +187,9 @@ export function OpcionAutocomplete({
       }}
       getOptionLabel={(o) => etiqueta(o, conCodigo)}
       isOptionEqualToValue={(a, b) => a.id === b.id}
-      noOptionsText={q || tipo === 'guias' ? sinResultados : 'Escribe para buscar'}
+      noOptionsText={
+        q || tipo === 'guias' ? (typeof sinResultados === 'function' ? sinResultados(q) : sinResultados) : 'Escribe para buscar'
+      }
       // Clave por id: dos opciones pueden llamarse igual (p. ej. agencias con el mismo nombre).
       renderOption={(props, o) => (
         <Box component="li" {...sinKey(props)} key={o.id}>
@@ -184,6 +210,8 @@ export function OpcionAutocomplete({
           {...p}
           label={sinEtiqueta ? undefined : label}
           required={required}
+          autoFocus={autoFocus}
+          inputRef={campo}
           error={error}
           helperText={helperText ?? (mostrarDetalle && actual?.detalle ? actual.detalle : undefined)}
           placeholder={sinEtiqueta ? (placeholder ?? label) : placeholder}

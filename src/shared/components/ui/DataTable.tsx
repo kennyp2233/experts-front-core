@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Alert,
   Box,
@@ -26,6 +26,7 @@ import {
   TextField,
   Tooltip,
   Typography,
+  useForkRef,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
@@ -105,6 +106,10 @@ export interface DataTableProps<T> {
   hideToolbar?: boolean;
   /** Celdas más angostas, para tablas con muchas columnas (entra en 1366 px con el menú abierto). */
   dense?: boolean;
+  /** El contenedor que se desplaza (solo en escritorio), para recordar y restaurar la posición. */
+  contenedorRef?: React.Ref<HTMLDivElement>;
+  /** Los filtros de la consulta: al cambiar (o al cambiar de página) la tabla vuelve arriba. */
+  consulta?: string;
 }
 
 // Columnas ocultas por tabla, recordadas por navegador (localStorage).
@@ -222,6 +227,8 @@ export function DataTable<T>({
   maxHeight = 'calc(100vh - 280px)',
   hideToolbar = false,
   dense = false,
+  contenedorRef,
+  consulta = '',
 }: DataTableProps<T>) {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
@@ -244,6 +251,17 @@ export function DataTable<T>({
   }, [stored, memoryHidden, columns, defaultHidden]);
   const [query, setQuery] = useState('');
   const [columnsAnchor, setColumnsAnchor] = useState<HTMLElement | null>(null);
+
+  // Otra página u otros filtros empiezan por la primera fila. Al montar no se mueve: ahí se restaura la posición.
+  const caja = useRef<HTMLDivElement>(null);
+  const refCaja = useForkRef(caja, contenedorRef);
+  const vista = JSON.stringify([pagination?.page, query.trim(), consulta]);
+  const vistaPrevia = useRef(vista);
+  useEffect(() => {
+    if (vistaPrevia.current === vista) return;
+    vistaPrevia.current = vista;
+    if (caja.current) caja.current.scrollTop = 0;
+  }, [vista]);
 
   const saveHidden = (next: string[]) => {
     setMemoryHidden(next);
@@ -458,7 +476,7 @@ export function DataTable<T>({
                 })}
         </Stack>
       ) : (
-        <TableContainer component={Paper} variant="outlined" sx={{ maxHeight, position: 'relative' }}>
+        <TableContainer ref={refCaja} component={Paper} variant="outlined" sx={{ maxHeight, position: 'relative' }}>
           {loading && rows.length > 0 && (
             <LinearProgress sx={{ position: 'sticky', top: 0, left: 0, zIndex: 4, height: 3, borderRadius: 0 }} />
           )}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type ChangeEvent, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useMemo, useState, type ChangeEvent, type CSSProperties, type ReactNode } from 'react';
 import useSWR from 'swr';
 import {
   Alert,
@@ -20,6 +20,7 @@ import {
 import { Print as ImprimirIcon } from '@mui/icons-material';
 import api from '@/shared/services/api';
 import { getErrorMessage } from '@/shared/utils';
+import { BotonCerrar, EnLoteContext, tituloConGuia, useTituloPestana } from './BarraImpresion';
 import { CELDAS_FINCAS, plantillaGuia, type CeldaGeometria, type PapelGuia, type PlantillaGuia } from './geometriaGuiaMadre';
 
 type Valores = 'aerolinea' | 'cliente';
@@ -674,10 +675,12 @@ const CSS = `
  * (también en pre-corte). Dos formatos: hoja blanca (formulario IATA
  * completo) o papel de guía preimpreso (solo los datos, en las posiciones de
  * la plantilla GM*.xlt de la aerolínea, con corrimiento calibrable por
- * aerolínea y guardado en este navegador).
+ * aerolínea y guardado en este navegador). `formatoInicial` es el que se ve al
+ * abrir. En lote va siempre en hoja blanca y sin la barra.
  */
-export function GuiaMadreImpresion({ id }: { id: number }) {
-  const [formato, setFormato] = useState<Formato>('blanca');
+export function GuiaMadreImpresion({ id, formatoInicial = 'blanca' }: { id: number; formatoInicial?: Formato }) {
+  const enLote = useContext(EnLoteContext) !== null;
+  const [formato, setFormato] = useState<Formato>(formatoInicial);
   const [valores, setValores] = useState<Valores>('aerolinea');
   const [fincas, setFincas] = useState(true);
   const [codigos, setCodigos] = useState(false);
@@ -689,6 +692,8 @@ export function GuiaMadreImpresion({ id }: { id: number }) {
     async () => (await api.get(`/operacion/coordinaciones/${id}/guia-madre/impresion`, { params: { valores } })).data,
     { keepPreviousData: true, revalidateOnFocus: false },
   );
+
+  useTituloPestana(tituloConGuia('Guía madre', d?.numero));
 
   const clave = d ? clavePerfil(d) : '';
   const guardado = useMemo(() => (d ? leerPerfil(clavePerfil(d), perfilDefecto(d)) : null), [d]);
@@ -716,7 +721,7 @@ export function GuiaMadreImpresion({ id }: { id: number }) {
       <style>{CSS + pagina}</style>
       <Box
         className="no-imprimir"
-        sx={{ position: 'sticky', top: 0, zIndex: 1, bgcolor: 'background.paper', px: 3, py: 1.5, borderBottom: 1, borderColor: 'divider' }}
+        sx={{ display: enLote ? 'none' : undefined, position: 'sticky', top: 0, zIndex: 1, bgcolor: 'background.paper', px: 3, py: 1.5, borderBottom: 1, borderColor: 'divider' }}
       >
         <Stack direction="row" spacing={2} alignItems="center">
           <Typography variant="h6" component="div" sx={{ flex: 1 }}>
@@ -727,7 +732,7 @@ export function GuiaMadreImpresion({ id }: { id: number }) {
           <Button variant="contained" startIcon={<ImprimirIcon />} disabled={!d} onClick={() => window.print()}>
             Imprimir
           </Button>
-          <Button onClick={() => window.close()}>Cerrar</Button>
+          <BotonCerrar volverA={`/operacion/coordinaciones/${id}`} />
         </Stack>
         {d && perfil && (
           <Stack direction="row" spacing={2} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mt: 1.5 }}>

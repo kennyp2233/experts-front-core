@@ -21,7 +21,7 @@ export function SidebarMenu({ sections, context, onNavigate, colapsado = false }
   const visibleSections = useMemo(() => filterMenuSections(sections, role), [sections, role]);
 
   return (
-    <List component="nav" aria-label="Menú principal" sx={{ flex: 1, py: 1, overflowY: 'auto' }}>
+    <List component="nav" aria-label="Menú principal" sx={{ flex: 1, py: 0.5, overflowY: 'auto' }}>
       {visibleSections.map((section, index) => (
         <Box key={section.title ?? `section-${index}`}>
           {section.title && colapsado && index > 0 && <Divider sx={{ my: 1, mx: 1.5 }} />}
@@ -30,8 +30,8 @@ export function SidebarMenu({ sections, context, onNavigate, colapsado = false }
               disableSticky
               sx={{
                 pl: 2.5,
-                mt: index > 0 ? 1 : 0,
-                lineHeight: '28px',
+                mt: index > 0 ? 0.5 : 0,
+                lineHeight: '24px',
                 bgcolor: 'transparent',
                 textTransform: 'uppercase',
                 letterSpacing: 0.5,

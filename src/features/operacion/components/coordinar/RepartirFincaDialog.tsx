@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import useSWR from 'swr';
 import {
   Alert,
@@ -23,13 +23,14 @@ import {
   Typography,
 } from '@mui/material';
 import { array, number, object, string, ValidationError } from 'yup';
+import { useConfirmarDescarte } from '@/shared/components/ui';
 import { useToast } from '@/shared/providers';
 import { formatDate, getErrorMessage, toIsoDate } from '@/shared/utils';
 import { useProductosFinca } from '../../hooks/useCoordinaciones';
 import { operacionService } from '../../services/operacion.service';
 import type { ParametrosCoordinacion } from '../../types/coordinacion';
 import { formatoAwb, nombreCorto, num, plural } from '../../utils/formato';
-import { formatearDae, type LineaForm, lineaVacia, numero, PATRON_DAE, recalcularLinea } from './formulario';
+import { erroresLinea, formatearDae, type LineaForm, lineaVacia, numero, PATRON_DAE, recalcularLinea } from './formulario';
 import { OpcionAutocomplete } from './OpcionAutocomplete';
 import { enterAvanza } from './teclado';
 
@@ -93,6 +94,7 @@ export function RepartirFincaDialog({
   const [dae, setDae] = useState('');
   const [filas, setFilas] = useState<Record<number, LineaForm>>({});
   const [errores, setErrores] = useState<Record<string, string>>({});
+  const [errorGrabar, setErrorGrabar] = useState<string | null>(null);
   const [grabando, setGrabando] = useState(false);
   const productos = useProductosFinca(idFinca);
 
@@ -103,6 +105,7 @@ export function RepartirFincaDialog({
     setDae('');
     setFilas({});
     setErrores({});
+    setErrorGrabar(null);
   }, [abierto]);
 
   // El cliente de la marca, de cualquiera de sus guías; después, las abiertas de ese cliente.
@@ -130,6 +133,9 @@ export function RepartirFincaDialog({
 
   // Solo cuentan las guías con cajas; una que dejó de estar en la lista no se manda.
   const conCajas = guias.filter((g) => filas[g.id]?.cajas.trim() && numero(filas[g.id].cajas) !== 0);
+  // Números mal escritos, por guía (también en las que no tienen cajas: puede ser justo la casilla de las cajas).
+  const malEscritos = (id: number) => (filas[id] ? erroresLinea(filas[id]) : []);
+  const idCasilla = (id: number, campo: string) => `repartir-${id}-${campo}`;
   const total = conCajas.reduce(
     (a, g) => ({
       cajas: a.cajas + (numero(filas[g.id].cajas) ?? 0),
@@ -139,7 +145,22 @@ export function RepartirFincaDialog({
     { cajas: 0, fulls: 0, kg: 0 },
   );
 
+  const { intentarCerrar, dialogo } = useConfirmarDescarte({
+    hayCambios:
+      idFinca !== null ||
+      idProducto !== null ||
+      dae.trim() !== '' ||
+      Object.values(filas).some((f) => f.cajas.trim() || f.fulls.trim() || f.pesoKg.trim()),
+    onCerrar,
+  });
+
   const repartir = async () => {
+    setErrorGrabar(null);
+    const conError = guias.find((g) => malEscritos(g.id).length > 0);
+    if (conError) {
+      document.getElementById(idCasilla(conError.id, malEscritos(conError.id)[0].campo))?.focus();
+      return;
+    }
     const repartos = conCajas.map((g) => ({
       idCoordinacion: g.id,
       cajas: numero(filas[g.id].cajas),
@@ -172,168 +193,191 @@ export function RepartirFincaDialog({
       }
       onListo(repartos.map((r) => r.idCoordinacion));
     } catch (e) {
-      toast.error(getErrorMessage(e, 'No se pudo repartir la finca.'));
+      setErrorGrabar(getErrorMessage(e, 'No se pudo repartir la finca.'));
     } finally {
       setGrabando(false);
     }
   };
 
   return (
-    <Dialog open={abierto} onClose={grabando ? undefined : onCerrar} maxWidth="md" fullWidth>
-      <DialogTitle>Repartir una finca entre varias guías</DialogTitle>
-      <DialogContent>
-        {!idConsignatario ? (
-          <Alert severity="info">Elige primero el consignatario de la guía: se ofrecen las guías abiertas de ese cliente.</Alert>
-        ) : (
-          <Stack spacing={2} sx={{ pt: 1 }} {...enterAvanza()}>
-            <Grid container spacing={1.5}>
-              <Grid size={{ xs: 12, sm: 4 }}>
-                <OpcionAutocomplete
-                  tipo="fincas"
-                  label="Finca"
-                  required
-                  value={idFinca}
-                  error={!!errores.idFinca}
-                  helperText={errores.idFinca}
-                  onChange={setIdFinca}
-                />
+    <>
+      <Dialog open={abierto} onClose={grabando ? undefined : intentarCerrar} maxWidth="md" fullWidth>
+        <DialogTitle>Repartir una finca entre varias guías</DialogTitle>
+        <DialogContent>
+          {!idConsignatario ? (
+            <Alert severity="info">Elige primero el consignatario de la guía: se ofrecen las guías abiertas de ese cliente.</Alert>
+          ) : (
+            <Stack spacing={2} sx={{ pt: 1 }} {...enterAvanza()}>
+              <Grid container spacing={1.5}>
+                <Grid size={{ xs: 12, sm: 4 }}>
+                  <OpcionAutocomplete
+                    tipo="fincas"
+                    label="Finca"
+                    required
+                    value={idFinca}
+                    error={!!errores.idFinca}
+                    helperText={errores.idFinca}
+                    onChange={setIdFinca}
+                  />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 4 }}>
+                  <OpcionAutocomplete
+                    tipo="productos"
+                    label="Producto"
+                    required
+                    value={idProducto}
+                    error={!!errores.idProducto}
+                    helperText={errores.idProducto}
+                    primero={productos ? { titulo: 'De la finca', ids: productos, resto: 'Otros productos' } : undefined}
+                    onChange={setIdProducto}
+                  />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 4 }}>
+                  <TextField
+                    size="small"
+                    fullWidth
+                    label="DAE"
+                    placeholder="055-AAAA-40-XXXXXXXX"
+                    value={dae}
+                    error={!!errores.dae}
+                    // Las guías pueden tener otro destino u otra fecha: vacía, el servidor busca la de cada una.
+                    helperText={errores.dae ?? 'Vacía: la vigente de la finca para cada guía.'}
+                    onChange={(e) => setDae(formatearDae(e.target.value, dae))}
+                    slotProps={{ htmlInput: { inputMode: 'numeric', spellCheck: false }, inputLabel: { shrink: true } }}
+                    sx={{ '& input': nums }}
+                  />
+                </Grid>
               </Grid>
-              <Grid size={{ xs: 12, sm: 4 }}>
-                <OpcionAutocomplete
-                  tipo="productos"
-                  label="Producto"
-                  required
-                  value={idProducto}
-                  error={!!errores.idProducto}
-                  helperText={errores.idProducto}
-                  primero={productos ? { titulo: 'De la finca', ids: productos, resto: 'Otros productos' } : undefined}
-                  onChange={setIdProducto}
-                />
-              </Grid>
-              <Grid size={{ xs: 12, sm: 4 }}>
-                <TextField
-                  size="small"
-                  fullWidth
-                  label="DAE"
-                  placeholder="055-AAAA-40-XXXXXXXX"
-                  value={dae}
-                  error={!!errores.dae}
-                  // Las guías pueden tener otro destino u otra fecha: vacía, el servidor busca la de cada una.
-                  helperText={errores.dae ?? 'Vacía: la vigente de la finca para cada guía.'}
-                  onChange={(e) => setDae(formatearDae(e.target.value, dae))}
-                  slotProps={{ htmlInput: { inputMode: 'numeric', spellCheck: false }, inputLabel: { shrink: true } }}
-                  sx={{ '& input': nums }}
-                />
-              </Grid>
-            </Grid>
-            {(buscandoCliente || buscandoGuias) && <LinearProgress />}
-            {error && <Alert severity="error">{getErrorMessage(error)}</Alert>}
-            {abiertas && !buscandoCliente && guias.length < 2 && (
-              <Alert severity="info">
-                Hacen falta al menos dos guías abiertas {cliente ? `de ${nombreCorto(cliente)}` : 'de esta marca'}, con vuelo desde el{' '}
-                {formatDate(desde)}.
-              </Alert>
-            )}
-            {abiertas && abiertas.total > abiertas.items.length && (
-              <Alert severity="warning">
-                Hay {num(abiertas.total, 0)} guías abiertas y solo se revisaron las primeras {abiertas.items.length}: puede faltar alguna.
-              </Alert>
-            )}
-            {!buscandoCliente && guias.length > 0 && (
-              <TableContainer>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Guía</TableCell>
-                      <TableCell>Consignatario</TableCell>
-                      <TableCell>Vuelo</TableCell>
-                      <TableCell align="right" sx={{ width: 90 }}>
-                        Cajas
-                      </TableCell>
-                      <TableCell align="right" sx={{ width: 90 }}>
-                        Fulls
-                      </TableCell>
-                      <TableCell align="right" sx={{ width: 100 }}>
-                        Kg
-                      </TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {guias.map((g) => {
-                      const esActual = g.id === idActual;
-                      const f = filas[g.id];
-                      return (
-                        <TableRow key={g.id}>
-                          <TableCell sx={{ ...nums, whiteSpace: 'nowrap' }}>
-                            {formatoAwb(g.numeroGuia)}
-                            {esActual && (
-                              <Typography variant="caption" color="text.secondary" component="div">
-                                {conCambios ? 'Esta guía: grábala antes' : 'Esta guía'}
-                              </Typography>
+              {(buscandoCliente || buscandoGuias) && <LinearProgress />}
+              {error && <Alert severity="error">{getErrorMessage(error)}</Alert>}
+              {abiertas && !buscandoCliente && guias.length < 2 && (
+                <Alert severity="info">
+                  Hacen falta al menos dos guías abiertas {cliente ? `de ${nombreCorto(cliente)}` : 'de esta marca'}, con vuelo desde el{' '}
+                  {formatDate(desde)}.
+                </Alert>
+              )}
+              {abiertas && abiertas.total > abiertas.items.length && (
+                <Alert severity="warning">
+                  Hay {num(abiertas.total, 0)} guías abiertas y solo se revisaron las primeras {abiertas.items.length}: puede faltar alguna.
+                </Alert>
+              )}
+              {!buscandoCliente && guias.length > 0 && (
+                <TableContainer>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Guía</TableCell>
+                        <TableCell>Consignatario</TableCell>
+                        <TableCell>Vuelo</TableCell>
+                        <TableCell align="right" sx={{ width: 90 }}>
+                          Cajas
+                        </TableCell>
+                        <TableCell align="right" sx={{ width: 90 }}>
+                          Fulls
+                        </TableCell>
+                        <TableCell align="right" sx={{ width: 100 }}>
+                          Kg
+                        </TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {guias.map((g) => {
+                        const esActual = g.id === idActual;
+                        const f = filas[g.id];
+                        const mal = malEscritos(g.id);
+                        return (
+                          <Fragment key={g.id}>
+                            <TableRow sx={mal.length ? { '& td': { borderBottom: 'none' } } : undefined}>
+                              <TableCell sx={{ ...nums, whiteSpace: 'nowrap' }}>
+                                {formatoAwb(g.numeroGuia)}
+                                {esActual && (
+                                  <Typography variant="caption" color="text.secondary" component="div">
+                                    {conCambios ? 'Esta guía: grábala antes' : 'Esta guía'}
+                                  </Typography>
+                                )}
+                              </TableCell>
+                              <TableCell>{g.consignatario?.nombre}</TableCell>
+                              <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                                {formatDate(g.fechaVuelo)} · {g.destino?.codigo ?? '—'}
+                              </TableCell>
+                              {(['cajas', 'fulls', 'pesoKg'] as const).map((k) => (
+                                <TableCell key={k} align="right">
+                                  <TextField
+                                    id={idCasilla(g.id, k)}
+                                    size="small"
+                                    variant="standard"
+                                    error={mal.some((e) => e.campo === k)}
+                                    value={f?.[k] ?? ''}
+                                    disabled={esActual && conCambios}
+                                    onChange={(e) => cambiar(g.id, k, e.target.value)}
+                                    slotProps={{
+                                      htmlInput: {
+                                        inputMode: 'decimal',
+                                        'aria-label': `${k === 'pesoKg' ? 'Kg' : k} de la guía ${formatoAwb(g.numeroGuia)}`,
+                                      },
+                                    }}
+                                    sx={{
+                                      '& input': {
+                                        ...nums,
+                                        textAlign: 'right',
+                                        fontStyle: f?.auto[k] && f[k] ? 'italic' : undefined,
+                                        color: f?.auto[k] && f[k] ? 'text.secondary' : undefined,
+                                      },
+                                    }}
+                                  />
+                                </TableCell>
+                              ))}
+                            </TableRow>
+                            {mal.length > 0 && (
+                              <TableRow>
+                                <TableCell colSpan={6} align="right" sx={{ pt: 0 }}>
+                                  <Typography variant="caption" color="error">
+                                    {mal.map((e) => `${e.nombre}: ${e.mensaje}`).join(' · ')}
+                                  </Typography>
+                                </TableCell>
+                              </TableRow>
                             )}
-                          </TableCell>
-                          <TableCell>{g.consignatario?.nombre}</TableCell>
-                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                            {formatDate(g.fechaVuelo)} · {g.destino?.codigo ?? '—'}
-                          </TableCell>
-                          {(['cajas', 'fulls', 'pesoKg'] as const).map((k) => (
-                            <TableCell key={k} align="right">
-                              <TextField
-                                size="small"
-                                variant="standard"
-                                value={f?.[k] ?? ''}
-                                disabled={esActual && conCambios}
-                                onChange={(e) => cambiar(g.id, k, e.target.value)}
-                                slotProps={{
-                                  htmlInput: {
-                                    inputMode: 'decimal',
-                                    'aria-label': `${k === 'pesoKg' ? 'Kg' : k} de la guía ${formatoAwb(g.numeroGuia)}`,
-                                  },
-                                }}
-                                sx={{
-                                  '& input': {
-                                    ...nums,
-                                    textAlign: 'right',
-                                    fontStyle: f?.auto[k] && f[k] ? 'italic' : undefined,
-                                    color: f?.auto[k] && f[k] ? 'text.secondary' : undefined,
-                                  },
-                                }}
-                              />
-                            </TableCell>
-                          ))}
-                        </TableRow>
-                      );
-                    })}
-                    <TableRow sx={{ '& td': { fontWeight: 600, borderBottom: 'none' } }}>
-                      <TableCell colSpan={3}>Total ({plural(conCajas.length, 'guía')})</TableCell>
-                      <TableCell align="right" sx={nums}>{num(total.cajas, 0)}</TableCell>
-                      <TableCell align="right" sx={nums}>{num(total.fulls, 4)}</TableCell>
-                      <TableCell align="right" sx={nums}>{num(total.kg)}</TableCell>
-                    </TableRow>
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            )}
-            {errores.repartos && <Alert severity="warning">{errores.repartos}</Alert>}
-            <Typography variant="caption" color="text.secondary">
-              Se graba directo en cada guía, con la marca de esa guía. Si una falla, no se graba ninguna.
-            </Typography>
-          </Stack>
+                          </Fragment>
+                        );
+                      })}
+                      <TableRow sx={{ '& td': { fontWeight: 600, borderBottom: 'none' } }}>
+                        <TableCell colSpan={3}>Total ({plural(conCajas.length, 'guía')})</TableCell>
+                        <TableCell align="right" sx={nums}>{num(total.cajas, 0)}</TableCell>
+                        <TableCell align="right" sx={nums}>{num(total.fulls, 4)}</TableCell>
+                        <TableCell align="right" sx={nums}>{num(total.kg)}</TableCell>
+                      </TableRow>
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              )}
+              {errores.repartos && <Alert severity="warning">{errores.repartos}</Alert>}
+              <Typography variant="caption" color="text.secondary">
+                Se graba directo en cada guía, con la marca de esa guía. Si una falla, no se graba ninguna.
+              </Typography>
+            </Stack>
+          )}
+        </DialogContent>
+        {/* Fuera de lo que se desplaza: queda a la vista. */}
+        {errorGrabar && (
+          <Alert severity="error" sx={{ mx: 3 }}>
+            {errorGrabar}
+          </Alert>
         )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onCerrar} disabled={grabando}>
-          Cancelar
-        </Button>
-        <Button
-          variant="contained"
-          onClick={repartir}
-          disabled={grabando || !idConsignatario || guias.length < 2}
-          startIcon={grabando ? <CircularProgress size={16} color="inherit" /> : undefined}
-        >
-          Repartir
-        </Button>
-      </DialogActions>
-    </Dialog>
+        <DialogActions>
+          <Button onClick={() => intentarCerrar()} disabled={grabando}>
+            Cancelar
+          </Button>
+          <Button
+            variant="contained"
+            onClick={repartir}
+            disabled={grabando || !idConsignatario || guias.length < 2}
+            startIcon={grabando ? <CircularProgress size={16} color="inherit" /> : undefined}
+          >
+            Repartir
+          </Button>
+        </DialogActions>
+      </Dialog>
+      {dialogo}
+    </>
   );
 }

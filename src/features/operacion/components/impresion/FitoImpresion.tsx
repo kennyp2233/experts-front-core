@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Alert, Box, MenuItem, TextField } from '@mui/material';
 import useSWR from 'swr';
 import api from '@/shared/services/api';
-import { HojaImpresion } from './BarraImpresion';
+import { HojaImpresion, tituloConGuia } from './BarraImpresion';
 
 type ModoFito = 'finca' | 'agencia' | 'plantaciones';
 
@@ -253,6 +253,8 @@ export function FitoImpresion({ id }: { id: number }) {
   return (
     <HojaImpresion
       titulo={`FITO${d ? ` · guía ${d.awb ?? ''}` : ''}`}
+      tituloPestana={tituloConGuia('FITO', d?.awb)}
+      volverA={`/operacion/coordinaciones/${id}`}
       opciones={
         <TextField select size="small" label="FITO" value={modo} onChange={(e) => setModo(e.target.value as ModoFito)} sx={{ minWidth: 250 }}>
           {MODOS.map((m) => (

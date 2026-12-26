@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { soloPrefijoDae } from './formulario';
 
 /**
  * Teclado de la pantalla de coordinar, como el sistema viejo: Enter pasa al
@@ -25,8 +26,16 @@ function camposDe(contenedor: HTMLElement): HTMLElement[] {
 
 function enfocar(el: HTMLElement) {
   el.focus();
+  if (!(el instanceof HTMLInputElement)) return;
   // Como al llegar con Tab: lo que tenía queda seleccionado y se escribe encima.
-  if (el instanceof HTMLInputElement) el.select();
+  if (!alFinalDelPrefijo(el)) el.select();
+}
+
+/** DAE con solo el comienzo: el cursor va al final para escribir el número sin borrarlo. */
+export function alFinalDelPrefijo(el: HTMLInputElement): boolean {
+  if (!soloPrefijoDae(el.value)) return false;
+  el.setSelectionRange(el.value.length, el.value.length);
+  return true;
 }
 
 const esEnterSolo = (e: React.KeyboardEvent) =>

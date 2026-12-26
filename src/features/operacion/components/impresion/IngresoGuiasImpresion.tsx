@@ -70,6 +70,8 @@ export function IngresoGuiasImpresion({ id }: { id: number }) {
   return (
     <HojaImpresion
       titulo={`Ingreso de guías${i ? ` ${textoIngreso(i.numero)}` : ''}`}
+      tituloPestana={`Ingreso de guías${i ? ` ${textoIngreso(i.numero)}` : ''}`}
+      volverA={`/operacion/guias/ingresos/${id}`}
       listo={!!i}
       error={error}
       cargando={isLoading}

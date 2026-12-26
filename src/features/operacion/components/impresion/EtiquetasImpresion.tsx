@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import useSWR from 'swr';
 import { ToggleButton, ToggleButtonGroup } from '@mui/material';
 import api from '@/shared/services/api';
-import { HojaImpresion } from './BarraImpresion';
+import { HojaImpresion, tituloConGuia } from './BarraImpresion';
 
 /** `GET /operacion/coordinaciones/:id/etiquetas` (los campos de tv_Etiquetas del viejo). */
 interface Etiquetas {
@@ -102,6 +102,8 @@ export function EtiquetasImpresion({ id }: { id: number }) {
   return (
     <HojaImpresion
       titulo={`Etiquetas${d ? ` · guía ${d.awb} · ${etiquetas.length} ${etiquetas.length === 1 ? 'etiqueta' : 'etiquetas'}` : ''}`}
+      tituloPestana={tituloConGuia('Etiquetas', d?.awb)}
+      volverA={`/operacion/coordinaciones/${id}`}
       opciones={
         <>
           <ToggleButtonGroup exclusive value={modo} onChange={(_, v: Modo | null) => v && setModo(v)} aria-label="Cuántas etiquetas">
@@ -126,7 +128,7 @@ export function EtiquetasImpresion({ id }: { id: number }) {
       css={CSS(tamano)}
       clase="et"
     >
-      {d && (
+      {d && etiquetas.length > 0 && (
         <div className="et-lista">
           {etiquetas.map((e, i) => {
             const [deArriba, deAbajo] = arriba === 'embarcador' ? [d.shipper, d.aerolinea] : [d.aerolinea, d.shipper];

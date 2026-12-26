@@ -2,7 +2,7 @@
 
 import useSWR from 'swr';
 import api from '@/shared/services/api';
-import { HojaImpresion } from './BarraImpresion';
+import { HojaImpresion, tituloConGuia } from './BarraImpresion';
 
 /** `GET /operacion/coordinaciones/:id/export-list` */
 interface ExportList {
@@ -73,6 +73,8 @@ export function ExportListImpresion({ id }: { id: number }) {
   return (
     <HojaImpresion
       titulo={`Export List${d ? ` · guía ${d.awb}` : ''}`}
+      tituloPestana={tituloConGuia('Export List', d?.awb)}
+      volverA={`/operacion/coordinaciones/${id}`}
       listo={!!d}
       error={error}
       cargando={isLoading}

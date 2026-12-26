@@ -15,10 +15,10 @@ import {
   Stack,
   TextField,
 } from '@mui/material';
-import { getErrorMessage } from '@/shared/utils';
 import { ebfCoordinarService } from '../services/ebf-coordinar.service';
 import type { CoordinacionListItem } from '../types/coordinacion';
 import type { DeleteCoordinacionResult } from '../types/coordinar-update';
+import { mensajeEbf } from '../utils/errores';
 
 const esquemaMotivo = yup.string().trim().required().min(5).max(500);
 
@@ -88,7 +88,7 @@ export function DeleteCoordinacionDialog({ row, onClose, onDeleted }: Props) {
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Eliminar coordinación</DialogTitle>
+      <DialogTitle>Eliminar coordinación en EBF</DialogTitle>
       <DialogContent>
         <DialogContentText>
           ¿Confirmas eliminar la coordinación{' '}
@@ -107,7 +107,7 @@ export function DeleteCoordinacionDialog({ row, onClose, onDeleted }: Props) {
             sx={{ mt: 2 }}
           >
             {result.ok
-              ? 'Coordinación eliminada.'
+              ? 'Coordinación eliminada en EBF.'
               : `El portal EBF no permitió eliminarla${
                   result.errors?.length ? ': ' + result.errors.join('; ') : '.'
                 }`}
@@ -115,7 +115,7 @@ export function DeleteCoordinacionDialog({ row, onClose, onDeleted }: Props) {
         )}
         {error != null && (
           <Alert severity="error" sx={{ mt: 2 }}>
-            {getErrorMessage(error)}
+            {mensajeEbf(error, { escritura: true })}
           </Alert>
         )}
       </DialogContent>
@@ -131,7 +131,7 @@ export function DeleteCoordinacionDialog({ row, onClose, onDeleted }: Props) {
             disabled={deleting || !row?.detalleId || !motivoValido(motivo)}
             startIcon={deleting ? <CircularProgress size={14} /> : undefined}
           >
-            {deleting ? 'Eliminando…' : 'Eliminar'}
+            {deleting ? 'Eliminando…' : 'Eliminar en EBF'}
           </Button>
         )}
       </DialogActions>

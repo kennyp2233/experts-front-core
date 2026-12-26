@@ -23,7 +23,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useToast } from '@/shared/providers';
-import { formatDate, getErrorMessage } from '@/shared/utils';
+import { formatDate, getErrorMessage, leerNumero } from '@/shared/utils';
 import { operacionService } from '../../services/operacion.service';
 import type { CoordinacionDetalle } from '../../types/coordinacion';
 import { formatoAwb, num } from '../../utils/formato';
@@ -94,8 +94,15 @@ export function TransferirDialog({
       cajas: numero(elegidas.get(l.id)!.cajas),
       kg: numero(kgDe(l)),
     }));
-  const problemas = new Map(partes.map((p) => [p.idLinea, problemaParte(p)]));
-  const hayProblema = [...problemas.values()].some(Boolean);
+  // Un número que no se entiende ("1.500") se dice en su propio campo.
+  const erroresKg = new Map(lineas.filter((l) => elegidas.has(l.id)).map((l) => [l.id, leerNumero(kgDe(l)).error]));
+  const problemas = new Map(
+    partes.map((p) => [
+      p.idLinea,
+      leerNumero(elegidas.get(p.idLinea)!.cajas).error ?? (erroresKg.get(p.idLinea) ? null : problemaParte(p)),
+    ]),
+  );
+  const hayProblema = [...problemas.values(), ...erroresKg.values()].some(Boolean);
   const cajas = partes.reduce((s, p) => s + (p.cajas ?? 0), 0);
 
   const pasar = async () => {
@@ -187,6 +194,8 @@ export function TransferirDialog({
                           value={kgDe(l)}
                           // Con todas las cajas pasa la línea tal cual, con todos sus kilos.
                           disabled={numero(elegidas.get(l.id)!.cajas) === l.cantidadCajas}
+                          error={!!erroresKg.get(l.id)}
+                          helperText={erroresKg.get(l.id)}
                           onChange={(e) => cambiar(l.id, { kg: e.target.value })}
                           slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `Kg a pasar de ${l.finca}` } }}
                           sx={{ '& input': { fontStyle: elegidas.get(l.id)!.kg === null ? 'italic' : undefined } }}

@@ -4,9 +4,7 @@ import Link from 'next/link';
 import { Alert, Box, Button, Card, CardActionArea, Chip, Skeleton, Stack, Typography } from '@mui/material';
 import { CheckCircleOutline as CargadoIcon, ChevronRight as AbrirIcon, FlightTakeoff as VueloIcon } from '@mui/icons-material';
 import { getErrorMessage } from '@/shared/utils';
-import { awb, diaVuelo, type GuiaAbierta, useGuiasAbiertas } from './portal';
-
-const nf = new Intl.NumberFormat('es-EC', { maximumFractionDigits: 2 });
+import { awb, diaVuelo, fullsYCajas, type GuiaAbierta, useGuiasAbiertas } from './portal';
 
 /** "2026-10-18" de hoy en Ecuador, y de mañana. */
 const diasCercanos = () => {
@@ -29,11 +27,15 @@ function Tarjeta({ g }: { g: GuiaAbierta }) {
       <CardActionArea component={Link} href={`/portal/guias/${g.id}`} sx={{ p: 2 }}>
         <Stack direction="row" spacing={2} alignItems="center">
           <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography variant="subtitle1" fontWeight={700} sx={{ lineHeight: 1.3 }}>
+            {/* El número primero y en grande: el mismo día puede haber varias guías de la misma marca. */}
+            <Typography variant="h6" fontWeight={700} sx={{ lineHeight: 1.3, fontVariantNumeric: 'tabular-nums' }}>
+              {g.guia ? awb(g.guia) : 'Guía sin número'}
+            </Typography>
+            <Typography variant="body1" fontWeight={600} sx={{ lineHeight: 1.3 }}>
               {g.marca}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-              {[[g.destino, g.destinoFinal?.codigo].filter(Boolean).join(' → '), g.aerolinea, g.guia ? `guía ${awb(g.guia)}` : null]
+              {[[g.destino, g.destinoFinal?.codigo].filter(Boolean).join(' → '), g.aerolinea]
                 .filter(Boolean)
                 .join(' · ')}
             </Typography>
@@ -44,7 +46,7 @@ function Tarjeta({ g }: { g: GuiaAbierta }) {
                 variant="outlined"
                 icon={<CargadoIcon />}
                 sx={{ mt: 1 }}
-                label={`Ya cargaste ${nf.format(g.misFulls)} fulls · ${g.misCajas} cajas`}
+                label={`Ya cargaste ${fullsYCajas(g.misFulls, g.misCajas)}`}
               />
             )}
           </Box>
@@ -57,7 +59,7 @@ function Tarjeta({ g }: { g: GuiaAbierta }) {
 
 /**
  * Guías abiertas para cargar, por día de vuelo (hoy, mañana, …): una tarjeta
- * por guía con la marca, el destino, la aerolínea y, si la finca ya cargó
+ * por guía con su número, la marca, el destino, la aerolínea y, si la finca ya cargó
  * algo, cuánto.
  */
 export function GuiasAbiertasPage() {

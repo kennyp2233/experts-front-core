@@ -6,8 +6,8 @@ import { DaesTable, EbfHealthBadge } from '../../../../features/ebf';
 export default function EbfDaesPage() {
   return (
     <AppPage
-      title="DAEs"
-      subtitle="Declaraciones Aduaneras de Exportación registradas en el portal EBF. Se marcan las que vencen en los próximos 7 días."
+      title="DAEs en EBF"
+      subtitle="Declaraciones Aduaneras de Exportación registradas en el portal EBF (solo consulta). Se marcan las que vencen en los próximos 7 días."
       actions={<EbfHealthBadge />}
     >
       <DaesTable />

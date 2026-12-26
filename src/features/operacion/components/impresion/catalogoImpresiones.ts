@@ -16,6 +16,8 @@ export interface ImpresionCatalogo {
   ayuda: string;
   /** Sin guías hijas no hay nada que imprimir: el menú lo deshabilita. */
   necesitaHijas: boolean;
+  /** Usa otro papel: no se mezcla con los demás en el juego de documentos. Es el motivo que se muestra. */
+  papelAparte?: string;
 }
 
 export const CATALOGO_IMPRESIONES: readonly ImpresionCatalogo[] = [
@@ -80,6 +82,7 @@ export const CATALOGO_IMPRESIONES: readonly ImpresionCatalogo[] = [
     enLote: true,
     ayuda: 'Por guía hija o por caja (formato provisional)',
     necesitaHijas: true,
+    papelAparte: 'Van en etiquetas de 10 × 15 cm, no en hojas A4.',
   },
   {
     clave: 'forma-a',
@@ -90,6 +93,7 @@ export const CATALOGO_IMPRESIONES: readonly ImpresionCatalogo[] = [
     enLote: true,
     ayuda: 'Certificado de origen (hoy lo emiten EBF y FlowerCargo)',
     necesitaHijas: false,
+    papelAparte: 'Va en papel Legal (21,6 × 35,6 cm), más largo que A4.',
   },
   {
     clave: 'factura-comercial',
@@ -132,3 +136,16 @@ export const CATALOGO_IMPRESIONES: readonly ImpresionCatalogo[] = [
     necesitaHijas: false,
   },
 ];
+
+/** Guías por impresión en lote. */
+export const MAX_LOTE = 60;
+/** Documentos en total (guías × documentos): cada uno se carga aparte del servidor. */
+export const MAX_DOCUMENTOS = 150;
+
+/** Vista que imprime en un solo trabajo los documentos `docs` de cada guía. Los números de guía van para nombrarlas en la vista. */
+export const urlLote = (docs: readonly string[], guias: ReadonlyArray<{ id: number; numeroGuia: string | null }>) =>
+  `/imprimir/lote?${new URLSearchParams({
+    docs: docs.join(','),
+    ids: guias.map((g) => g.id).join(','),
+    guias: guias.map((g) => g.numeroGuia ?? '').join(','),
+  })}`;

@@ -16,7 +16,6 @@ import {
   DialogTitle,
   Grid,
   IconButton,
-  Link as EnlaceMui,
   MenuItem,
   Paper,
   Skeleton,
@@ -27,11 +26,18 @@ import {
 } from '@mui/material';
 import { ArrowBack as VolverIcon, DeleteOutline as BorrarIcon, Edit as CorregirIcon } from '@mui/icons-material';
 import { useToast } from '@/shared/providers';
-import { formatDate, getErrorMessage } from '@/shared/utils';
-import { awb, type CargaFinca, diaVuelo, type GuiaFinca, type LineaFinca, portalService, useGuiaFinca } from './portal';
+import { formatDate, getErrorMessage, leerNumero } from '@/shared/utils';
+import { texto } from '@/features/operacion/components/coordinar/formulario';
+import { plural } from '@/features/operacion/utils/formato';
+import { RegistrarDaeDialog } from './FormularioDae';
+import { awb, type CargaFinca, diaVuelo, fullsYCajas, type GuiaFinca, type LineaFinca, portalService, useGuiaFinca } from './portal';
 
 const nf = new Intl.NumberFormat('es-EC', { maximumFractionDigits: 2 });
-const n = (s: string) => (s.trim() === '' ? undefined : Number(s.replace(',', '.')));
+/** Igual que la oficina al coordinar: kg = fulls × cajas por full × kg por caja. */
+const kgCalculados = (g: GuiaFinca, fulls: number) => Math.round(fulls * g.cajasPorFull * g.kgPorCaja * 100) / 100;
+/** Los kg que puso la finca; vacío si son los que calcula el sistema (así siguen a las cajas). */
+const kgPuestos = (l: LineaFinca, g: GuiaFinca) =>
+  l.pesoKg === null || Math.abs(l.pesoKg - kgCalculados(g, l.fulls ?? 0)) < 0.01 ? '' : texto(l.pesoKg);
 
 /**
  * Cajas por tipo, como en el portal de EBF: la finca dice cuántas cajas de cada
@@ -46,7 +52,7 @@ const etiquetaTipo = (t: TipoCaja) => (t.codigo ? `${t.nombre} (${t.codigo})` : 
 /**
  * Como en EBF, la DAE no se escribe: es una de las que la finca tiene en su
  * registro vigentes para el destino y la fecha del vuelo (la primera es la que
- * propone el sistema). Sin ninguna, primero se registra en Mis DAE.
+ * propone el sistema). Sin ninguna, se registra ahí mismo, sin salir de la guía.
  */
 type FincaGuia = GuiaFinca['fincas'][number];
 const daesDe = (f: FincaGuia | undefined) => (f ? (f.daes ?? (f.dae ? [f.dae] : [])) : []);
@@ -124,7 +130,7 @@ const desdeLinea = (l: LineaFinca, tipos: TipoCaja[], g: GuiaFinca): Form => ({
   idProducto: l.idProducto ?? '',
   idConsignatario: l.idConsignatario ?? marcaPrincipal(g),
   cajas: repartir(l.fulls ?? 0, l.cantidadCajas, l.idTipoCaja, tipos),
-  kg: l.pesoKg !== null ? String(l.pesoKg) : '',
+  kg: kgPuestos(l, g),
   dae: daeElegida(
     g.fincas.find((f) => f.id === l.idFinca),
     l.dae,
@@ -156,7 +162,7 @@ function Linea({
             {[varias ? l.finca : null, l.producto].filter(Boolean).join(' · ')}
           </Typography>
           <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-            {nf.format(l.fulls ?? 0)} fulls · {l.cantidadCajas} cajas · {nf.format(l.pesoKg ?? 0)} kg
+            {fullsYCajas(l.fulls ?? 0, l.cantidadCajas)} · {nf.format(l.pesoKg ?? 0)} kg
           </Typography>
           <Typography variant="caption" color="text.secondary" component="div" sx={{ fontVariantNumeric: 'tabular-nums' }}>
             DAE {l.dae ?? '—'} · guía hija {l.guiaHija}
@@ -206,6 +212,9 @@ export function GuiaFincaPage({ id }: { id: number }) {
   const [borrando, setBorrando] = useState<LineaFinca | null>(null);
   const [trabajando, setTrabajando] = useState(false);
   const [intentado, setIntentado] = useState(false);
+  /** Ya salió del campo de kg: se puede decir si no cuadran con las cajas (mientras escribe, no). */
+  const [kgEscritos, setKgEscritos] = useState(false);
+  const [registrandoDae, setRegistrandoDae] = useState(false);
 
   useEffect(() => {
     if (g && !form) setForm(vacio(g));
@@ -238,20 +247,36 @@ export function GuiaFincaPage({ id }: { id: number }) {
 
   const tipos = tiposDe(g);
   const { cajas, fulls, idTipoCaja } = totalesCajas(form.cajas, tipos);
-  // Igual que la oficina al coordinar: kg = fulls × cajas por full × kg por caja.
-  const kgPorFull = g.cajasPorFull * g.kgPorCaja;
-  const kgSugerido = cajas > 0 ? Math.round(fulls * kgPorFull * 100) / 100 : undefined;
+  const kgSugerido = cajas > 0 ? kgCalculados(g, fulls) : undefined;
+  const kg = leerNumero(form.kg);
+  const lim = g.limites;
+  const kgFueraDeRango =
+    lim && cajas > 0 && kg.valor !== undefined && (kg.valor < cajas * lim.kgPorCajaMin || kg.valor > cajas * lim.kgPorCajaMax)
+      ? `No cuadra con ${plural(cajas, 'caja')}: van entre ${texto(cajas * lim.kgPorCajaMin)} y ${texto(cajas * lim.kgPorCajaMax)} kg.`
+      : null;
+  // Al corregir: los kg que puso la finca se conservan, pero si cambian las cajas hay que mirarlos.
+  const previa = editando ? g.lineas.find((l) => l.id === editando) : undefined;
+  const kgDeAntes =
+    previa && form.kg !== '' && form.kg === kgPuestos(previa, g) && (previa.cantidadCajas !== cajas || previa.fulls !== fulls)
+      ? `Antes ${form.kg} kg para ${plural(previa.cantidadCajas, 'caja')}${previa.cantidadCajas === cajas ? ` (${nf.format(previa.fulls ?? 0)} fulls)` : ''}.`
+      : null;
   const opcionesDae = daesDe(finca);
   const daeActual = opcionesDae.find((d) => d.dae === form.dae);
   // Qué falta en cada campo (se muestra debajo del campo al intentar grabar).
   const faltan = {
     finca: form.idFinca === '' ? 'Elige la finca.' : null,
     producto: form.idProducto === '' ? (finca ? 'Elige el producto.' : 'Primero elige la finca.') : null,
-    cajas: cajas === 0 ? 'Escribe cuántas cajas de cada tipo.' : null,
+    cajas:
+      cajas === 0
+        ? 'Escribe cuántas cajas de cada tipo.'
+        : lim && cajas > lim.cajasMax
+          ? `Son demasiadas cajas para una sola carga: el máximo es ${lim.cajasMax}. Revisa el número.`
+          : null,
+    kg: kg.error ?? kgFueraDeRango,
     dae: !finca
       ? 'Primero elige la finca.'
       : opcionesDae.length === 0
-        ? 'No tienes una DAE vigente para este vuelo.'
+        ? 'No tienes una DAE que valga para este vuelo.'
         : form.dae
           ? null
           : 'Elige la DAE.',
@@ -264,7 +289,6 @@ export function GuiaFincaPage({ id }: { id: number }) {
     if (hayFaltantes) return;
     // Al corregir se conserva la factura que ya tuviera la línea (p. ej. la que puso la oficina). Tallos y
     // valor también, salvo que cambien fulls o cajas: entonces el sistema los vuelve a calcular.
-    const previa = editando ? g.lineas.find((l) => l.id === editando) : undefined;
     const mismaCarga = previa && previa.fulls === fulls && previa.cantidadCajas === cajas;
     const carga: CargaFinca = {
       idFinca: form.idFinca as number,
@@ -273,7 +297,7 @@ export function GuiaFincaPage({ id }: { id: number }) {
       fulls,
       cantidadCajas: cajas,
       idTipoCaja,
-      pesoKg: n(form.kg),
+      pesoKg: kg.valor,
       dae: form.dae,
       factura: previa?.factura || undefined,
       valor: mismaCarga ? (previa.valor ?? undefined) : undefined,
@@ -294,6 +318,13 @@ export function GuiaFincaPage({ id }: { id: number }) {
     } finally {
       setTrabajando(false);
     }
+  };
+
+  /** La DAE recién registrada queda elegida; lo demás de la carga sigue como estaba. */
+  const daeRegistrada = async (dae: string) => {
+    setRegistrandoDae(false);
+    cambiar({ dae });
+    await mutate();
   };
 
   const borrar = async () => {
@@ -317,6 +348,7 @@ export function GuiaFincaPage({ id }: { id: number }) {
 
   const tot = g.lineas.reduce((a, l) => ({ fulls: a.fulls + (l.fulls ?? 0), cajas: a.cajas + l.cantidadCajas }), { fulls: 0, cajas: 0 });
   const err = (k: keyof typeof faltan) => intentado && !!faltan[k];
+  const errorKg = !!faltan.kg && (intentado || kgEscritos);
   const ayuda = (k: keyof typeof faltan, normal?: React.ReactNode) => (intentado && faltan[k] ? faltan[k] : normal);
 
   return (
@@ -326,15 +358,18 @@ export function GuiaFincaPage({ id }: { id: number }) {
           <VolverIcon />
         </IconButton>
         <Box sx={{ minWidth: 0 }}>
-          <Typography variant="h6" sx={{ lineHeight: 1.3 }}>
+          <Typography variant="h6" fontWeight={700} sx={{ lineHeight: 1.3, fontVariantNumeric: 'tabular-nums' }}>
+            {g.guia ? `Guía ${awb(g.guia)}` : 'Guía sin número'}
+          </Typography>
+          <Typography variant="body1" fontWeight={600} sx={{ lineHeight: 1.3 }}>
             {g.marca}
           </Typography>
           <Typography variant="body2" color="text.secondary">
             {[
               diaVuelo(g.fechaVuelo),
               [g.destino?.codigo, g.destinoFinal?.codigo].filter(Boolean).join(' → '),
+              g.paisDestino?.nombre,
               g.aerolinea,
-              g.guia ? `guía ${awb(g.guia)}` : null,
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -415,7 +450,7 @@ export function GuiaFincaPage({ id }: { id: number }) {
               color={err('cajas') ? 'error' : 'text.secondary'}
               sx={{ mt: 1, fontVariantNumeric: 'tabular-nums' }}
             >
-              {err('cajas') ? faltan.cajas : `= ${nf.format(fulls)} fulls · ${cajas} ${cajas === 1 ? 'pieza' : 'piezas'}`}
+              {err('cajas') ? faltan.cajas : `= ${nf.format(fulls)} ${fulls === 1 ? 'full' : 'fulls'} · ${cajas} ${cajas === 1 ? 'pieza' : 'piezas'}`}
             </Typography>
           </Grid>
           <Grid size={{ xs: 12, sm: 4 }}>
@@ -423,25 +458,47 @@ export function GuiaFincaPage({ id }: { id: number }) {
               fullWidth
               label="Kg"
               value={form.kg}
-              placeholder={kgSugerido !== undefined ? nf.format(kgSugerido) : ''}
+              // Sin punto de miles, como hay que escribirlo.
+              placeholder={texto(kgSugerido)}
+              error={errorKg}
               helperText={
-                form.kg.trim() === '' && kgSugerido !== undefined
-                  ? `Si lo dejas vacío se ponen ${nf.format(kgSugerido)} kg (${nf.format(kgPorFull)} por full).`
-                  : `Si lo dejas vacío: ${nf.format(kgPorFull)} kg por full.`
+                errorKg
+                  ? faltan.kg
+                  : kgDeAntes
+                    ? `${kgDeAntes} Cámbialos si hace falta${kgSugerido !== undefined ? `; vacío se ponen ${texto(kgSugerido)} kg` : ''}.`
+                    : form.kg.trim() === '' && kgSugerido !== undefined
+                      ? `Si lo dejas vacío se ponen ${texto(kgSugerido)} kg (${texto(kgCalculados(g, 1))} por full).`
+                      : `Si lo dejas vacío: ${texto(kgCalculados(g, 1))} kg por full.`
               }
-              onChange={(e) => cambiar({ kg: e.target.value })}
-              slotProps={{ htmlInput: { inputMode: 'decimal' }, inputLabel: { shrink: true } }}
+              onChange={(e) => {
+                setKgEscritos(false);
+                cambiar({ kg: e.target.value });
+              }}
+              onBlur={() => setKgEscritos(true)}
+              slotProps={{
+                htmlInput: { inputMode: 'decimal' },
+                inputLabel: { shrink: true },
+                formHelperText: kgDeAntes && !errorKg ? { sx: { color: 'warning.dark', fontWeight: 600 } } : undefined,
+              }}
             />
           </Grid>
           <Grid size={{ xs: 12, sm: 8 }}>
             {finca && opcionesDae.length === 0 ? (
               // Sin DAE registrada para este vuelo no se puede cargar (como en EBF).
               <Alert severity={intentado ? 'error' : 'warning'}>
-                No tienes una DAE vigente para el destino y la fecha de este vuelo.{' '}
-                <EnlaceMui component={Link} href="/portal/daes" color="inherit" underline="always" fontWeight={600}>
-                  Regístrala en Mis DAE
-                </EnlaceMui>{' '}
-                y vuelve a esta guía.
+                {g.paisDestino ? (
+                  <>
+                    No tienes una DAE para <strong>{g.paisDestino.nombre}</strong> que valga el{' '}
+                    <strong>{formatDate(g.fechaVuelo)}</strong>, el día del vuelo.
+                    <Box sx={{ mt: 1 }}>
+                      <Button variant="outlined" color="inherit" size="small" onClick={() => setRegistrandoDae(true)}>
+                        Registrar la DAE
+                      </Button>
+                    </Box>
+                  </>
+                ) : (
+                  'El destino de esta guía no tiene país todavía: avisa a la oficina.'
+                )}
               </Alert>
             ) : (
               <TextField
@@ -497,7 +554,7 @@ export function GuiaFincaPage({ id }: { id: number }) {
         </Grid>
         {intentado && hayFaltantes && (
           <Alert severity="error" sx={{ mt: 2 }}>
-            Falta completar lo marcado en rojo.
+            Revisa lo marcado en rojo.
           </Alert>
         )}
         <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={1} justifyContent="flex-end" sx={{ mt: 2 }}>
@@ -529,7 +586,7 @@ export function GuiaFincaPage({ id }: { id: number }) {
 
       <Box>
         <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1 }}>
-          Lo que ya cargaste{g.lineas.length ? ` · ${nf.format(tot.fulls)} fulls · ${tot.cajas} cajas` : ''}
+          Lo que ya cargaste{g.lineas.length ? ` · ${fullsYCajas(tot.fulls, tot.cajas)}` : ''}
         </Typography>
         {g.lineas.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
@@ -557,12 +614,21 @@ export function GuiaFincaPage({ id }: { id: number }) {
         )}
       </Box>
 
+      {/* Fuera del formulario de la carga: si no, registrar la DAE también la enviaría. */}
+      {registrandoDae && finca && g.paisDestino && (
+        <RegistrarDaeDialog
+          guia={{ idFinca: finca.id, finca: finca.nombre, pais: g.paisDestino, fechaVuelo: g.fechaVuelo }}
+          onRegistrada={daeRegistrada}
+          onCerrar={() => setRegistrandoDae(false)}
+        />
+      )}
+
       <Dialog open={borrando !== null} onClose={() => setBorrando(null)} maxWidth="xs" fullWidth>
         <DialogTitle>¿Borrar esta carga?</DialogTitle>
         <DialogContent>
           <Typography variant="body2">
             {borrando
-              ? [g.fincas.length > 1 ? borrando.finca : null, borrando.producto, `${nf.format(borrando.fulls ?? 0)} fulls`, `${borrando.cantidadCajas} cajas`]
+              ? [g.fincas.length > 1 ? borrando.finca : null, borrando.producto, fullsYCajas(borrando.fulls ?? 0, borrando.cantidadCajas)]
                   .filter(Boolean)
                   .join(' · ')
               : ''}

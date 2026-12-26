@@ -41,11 +41,14 @@ export default function LoginForm({ onPasswordFocus }: LoginFormProps) {
         // Otherwise: login succeeded fully. Leave loading=true; the redirect
         // to /dashboard in /auth/page.tsx will unmount this form.
       }
-    } catch (err: any) {
+    } catch (err) {
       const errorMessage = getErrorMessage(err, 'Error al iniciar sesión');
 
-      if (err?.response?.status === 429) {
-        toast.error('Demasiados intentos fallidos. Cuenta bloqueada temporalmente.');
+      const respuesta = (err as { response?: { status: number; data?: { message?: unknown } } } | undefined)?.response;
+      if (respuesta?.status === 429) {
+        // El bloqueo por códigos 2FA trae su propio texto; el límite de intentos no bloquea la cuenta.
+        const mensaje = String(respuesta.data?.message ?? '');
+        toast.error(mensaje.includes('2FA') || mensaje.includes('5 minutos') ? mensaje : 'Demasiados intentos. Espera un minuto.');
         resetLogin();
       } else {
         toast.error(errorMessage);

@@ -5,9 +5,11 @@ import type {
   AvisoDaeNoVigente,
   CortarCoordinacionDto,
   CoordinacionAnulada,
+  CoordinacionAnuladaDetalle,
   CoordinacionArmada,
   CoordinacionDetalle,
   CorregirCoordinacionDto,
+  FaltanteCorte,
   GuardarCoordinacionDto,
   Opcion,
   ParametrosCoordinacion,
@@ -168,12 +170,25 @@ export const operacionService = {
   cortarCoordinacion: async (id: number, dto: CortarCoordinacionDto = {}): Promise<{ id: number; estado: 'CORTADO' }> =>
     (await api.post(`/operacion/coordinaciones/${id}/corte`, dto)).data,
 
+  /** Todo lo que falta para poder cortar, junto; vacía si no falta nada (o si el servidor todavía no lo ofrece). */
+  faltaParaCortar: async (id: number): Promise<FaltanteCorte[]> =>
+    (await siExiste<{ faltantes: FaltanteCorte[] }>(api.get(`/operacion/coordinaciones/${id}/falta-para-cortar`)))?.faltantes ?? [],
+
   /** Deshace el corte: la guía vuelve a quedar abierta (no borra nada). El motivo queda en el historial. */
   reabrirCoordinacion: async (id: number, motivo: string): Promise<{ id: number; estado: 'BORRADOR' }> =>
     (await api.delete(`/operacion/coordinaciones/${id}/corte`, { params: params({ motivo }) })).data,
 
-  anularCoordinacion: async (id: number, motivo?: string): Promise<{ id: number; anulada: true }> =>
-    (await api.delete(`/operacion/coordinaciones/${id}`, { params: params({ motivo }) })).data,
+  /** `version`: la que se mostró; si la guía cambió, 409 y no se anula. */
+  anularCoordinacion: async (id: number, motivo?: string, version?: string): Promise<{ id: number; anulada: true }> =>
+    (await api.delete(`/operacion/coordinaciones/${id}`, { params: params({ motivo, version }) })).data,
+
+  /** Una anulada con lo que tenía, por el id de la lista de anuladas. */
+  coordinacionAnulada: async (id: number): Promise<CoordinacionAnuladaDetalle> =>
+    (await api.get(`/operacion/coordinaciones/anuladas/${id}`)).data,
+
+  /** La anulada que tenía ese id de coordinación (enlaces viejos); null si no se anuló. */
+  anuladaDe: async (idCoordinacion: number): Promise<CoordinacionAnuladaDetalle | null> =>
+    siExiste(api.get(`/operacion/coordinaciones/${idCoordinacion}/anulada`)),
 
   coordinacionesAnuladas: async (desde?: string, hasta?: string): Promise<CoordinacionAnulada[]> =>
     (await api.get('/operacion/coordinaciones/anuladas', { params: params({ desde, hasta }) })).data,

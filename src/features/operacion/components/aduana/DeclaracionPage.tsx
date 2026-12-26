@@ -18,11 +18,10 @@ import {
   ListItem,
   ListItemText,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material';
 import { FileDownloadOutlined as DescargarIcon } from '@mui/icons-material';
-import { AppPage, DataTable, type DataTableColumn } from '@/shared/components/ui';
+import { AppPage, CampoFecha, DataTable, type DataTableColumn } from '@/shared/components/ui';
 import { useToast } from '@/shared/providers';
 import { formatDate, getErrorMessage } from '@/shared/utils';
 import { aduanaService, type GuiaAduana, type HijaAduana, useGuiasAduana } from '../../services/aduana.service';
@@ -138,7 +137,8 @@ export function DeclaracionPage() {
   const columnas: DataTableColumn<GuiaAduana>[] = [
     {
       key: 'elegir',
-      label: 'Elegir',
+      // Sin rótulo: la casilla se explica sola y la columna queda angosta.
+      label: '',
       pinned: true,
       render: (g) => (
         <Checkbox
@@ -163,10 +163,16 @@ export function DeclaracionPage() {
         </MuiLink>
       ),
     },
-    { key: 'aerolinea', label: 'Aerolínea', value: (g) => g.aerolinea, maxWidth: 160 },
-    { key: 'consignatario', label: 'Consignatario', mobile: 'subtitle', value: (g) => g.consignatario, maxWidth: 220 },
-    { key: 'manifiesto', label: 'Manifiesto', value: (g) => g.manifiesto },
-    { key: 'hijas', label: 'Guías hijas', align: 'right', value: (g) => num(g.hijas.length, 0) },
+    { key: 'aerolinea', label: 'Aerolínea', value: (g) => g.aerolinea, maxWidth: 90 },
+    { key: 'consignatario', label: 'Consignatario', mobile: 'subtitle', value: (g) => g.consignatario, maxWidth: 120 },
+    {
+      key: 'manifiesto',
+      label: 'Manifiesto',
+      value: (g) => g.manifiesto,
+      // Como en Coordinaciones: sin el "CEC-año-" que se repite (el código completo, al pasar el mouse).
+      render: (g) => <span title={g.manifiesto ?? undefined}>{g.manifiesto?.replace(/^[A-Z]{3}-\d{4}-/, '') || '—'}</span>,
+    },
+    { key: 'hijas', label: 'Hijas', description: 'Guías hijas', align: 'right', value: (g) => num(g.hijas.length, 0) },
     { key: 'cajas', label: 'Cajas', align: 'right', value: (g) => num(g.cajas, 0) },
     { key: 'kg', label: 'Kg', align: 'right', value: (g) => num(g.kg) },
     { key: 'estado', label: 'Estado', value: (g) => g.estado, render: (g) => <EstadoCoordinacionChip estado={g.estado} /> },
@@ -179,7 +185,8 @@ export function DeclaracionPage() {
         g.faltantes.length === 0 ? (
           <Chip size="small" color="success" variant="outlined" label="Completa" />
         ) : (
-          <Typography variant="body2" color="warning.main" sx={{ whiteSpace: 'normal' }}>
+          // Con ancho mínimo: si no, la tabla la aprieta a una palabra por línea.
+          <Typography variant="body2" color="warning.texto" sx={{ whiteSpace: 'normal', minWidth: { sm: 170 } }}>
             {g.faltantes.join('. ')}
           </Typography>
         ),
@@ -238,21 +245,19 @@ export function DeclaracionPage() {
           ]}
           filters={
             <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1.5} alignItems="center" sx={{ width: '100%' }}>
-              <TextField
-                type="date"
+              <CampoFecha
                 size="small"
                 label="Vuelos desde"
                 value={desde}
-                onChange={(e) => e.target.value && cambiarFechas(e.target.value, hasta < e.target.value ? e.target.value : hasta)}
+                onChange={(v) => cambiarFechas(v, hasta < v ? v : hasta)}
                 slotProps={{ inputLabel: { shrink: true } }}
                 sx={{ width: 160 }}
               />
-              <TextField
-                type="date"
+              <CampoFecha
                 size="small"
                 label="Hasta"
                 value={hasta}
-                onChange={(e) => e.target.value && cambiarFechas(desde > e.target.value ? e.target.value : desde, e.target.value)}
+                onChange={(v) => cambiarFechas(desde > v ? v : desde, v)}
                 slotProps={{ inputLabel: { shrink: true } }}
                 sx={{ width: 160 }}
               />

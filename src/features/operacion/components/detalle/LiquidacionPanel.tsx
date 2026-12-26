@@ -122,7 +122,7 @@ export function LiquidacionPanel({ c }: { c: CoordinacionDetalle }) {
                 label="Ganancia"
                 valor={usd(ganancia)}
                 fuerte
-                color={ganancia !== null && ganancia < 0 ? 'error.main' : 'success.main'}
+                color={ganancia !== null && ganancia < 0 ? 'error.main' : 'success.texto'}
                 ayuda={
                   val(normal, 'tarifa') !== null && val(cliente, 'tarifa') !== null
                     ? `tarifa ${tarifa(val(normal, 'tarifa'))} → ${tarifa(val(cliente, 'tarifa'))} por kg`
@@ -190,7 +190,7 @@ export function LiquidacionPanel({ c }: { c: CoordinacionDetalle }) {
               <TableCell align="right" sx={nums}>{usd(totalAerolinea)}</TableCell>
               {cliente && <TableCell align="right" sx={nums}>{usd(totalCliente)}</TableCell>}
               {cliente && (
-                <TableCell align="right" sx={{ ...nums, color: ganancia !== null && ganancia < 0 ? 'error.main' : 'success.main' }}>
+                <TableCell align="right" sx={{ ...nums, color: ganancia !== null && ganancia < 0 ? 'error.main' : 'success.texto' }}>
                   {ganancia ? `${ganancia > 0 ? '+' : '−'}${usd(Math.abs(ganancia))}` : ''}
                 </TableCell>
               )}

@@ -2,7 +2,7 @@
 
 import useSWR from 'swr';
 import { documentosComercialesService, type AnexoConsolidado } from '../../services/documentos-comerciales.service';
-import { HojaImpresion } from './BarraImpresion';
+import { HojaImpresion, tituloConGuia } from './BarraImpresion';
 
 const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const nf2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -146,6 +146,8 @@ export function AnexoConsolidadoImpresion({ id }: { id: number }) {
   return (
     <HojaImpresion
       titulo={`Anexo consolidado${d ? ` · guía ${d.awb}` : ''}`}
+      tituloPestana={tituloConGuia('Anexo consolidado', d?.awb)}
+      volverA={`/operacion/coordinaciones/${id}`}
       listo={!!d}
       error={error}
       cargando={isLoading && !d}

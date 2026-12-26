@@ -11,7 +11,7 @@ import {
   type HojaMaster,
   type ValorFactura,
 } from '../../services/documentos-comerciales.service';
-import { HojaImpresion } from './BarraImpresion';
+import { HojaImpresion, tituloConGuia } from './BarraImpresion';
 
 const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const nf2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -421,6 +421,8 @@ export function FacturaComercialImpresion({ id, guiaHija }: { id: number; guiaHi
   return (
     <HojaImpresion
       titulo={`Factura comercial${d ? ` · guía ${d.awb}` : ''}`}
+      tituloPestana={tituloConGuia('Factura comercial', d?.awb)}
+      volverA={`/operacion/coordinaciones/${id}`}
       opciones={
         d && (
           <>
@@ -452,6 +454,7 @@ export function FacturaComercialImpresion({ id, guiaHija }: { id: number; guiaHi
       aviso={d && d.avisos.length > 0 ? d.avisos.join(' ') : undefined}
       css={css(d?.formato.forma === 'CLIENTES')}
       clase="fc"
+      horizontal={d?.formato.forma === 'CLIENTES'}
     >
       {d && !error && <HojasFactura d={d} />}
     </HojaImpresion>

@@ -11,6 +11,7 @@ import { reportesCobroService } from '../../services/reportes-cobro.service';
 import { CODIGOS_AGENCIA } from '../../types/coordinacion';
 import { formatoAwb, num } from '../../utils/formato';
 import { codigosConValor, hoyIso, mesDe, monto, montoOVacio, sumar, textoCargoAgencia } from '../../utils/cuentas';
+import { BotonCerrar, useTituloPestana } from './BarraImpresion';
 
 // Estado de cuenta en A4 horizontal; el encabezado de la tabla se repite en cada hoja.
 const CSS = `
@@ -84,6 +85,7 @@ export function EstadoCuentaImpresion() {
   const sinEmpresa = filas.length > 0 && !cargandoEmpresa && !empresa?.nombre;
   const cli = estado?.cliente;
   const etiquetas = estado?.etiquetasAgencia;
+  useTituloPestana(`Estado de cuenta${cli ? ` ${cli.nombreFactura || cli.nombre} ${desde} a ${hasta}` : ''}`);
 
   const emisorLineas = [
     empresa?.ruc ? `RUC ${empresa.ruc}` : null,
@@ -115,7 +117,7 @@ export function EstadoCuentaImpresion() {
         <Button variant="contained" startIcon={<ImprimirIcon />} disabled={!estado || filas.length === 0 || cargandoEmpresa || sinEmpresa} onClick={() => window.print()}>
           Imprimir
         </Button>
-        <Button onClick={() => window.close()}>Cerrar</Button>
+        <BotonCerrar volverA="/operacion/cuentas/estado-cuenta" />
       </Stack>
       {!idCliente && (
         <Alert severity="warning" sx={{ m: 3 }} className="no-imprimir">

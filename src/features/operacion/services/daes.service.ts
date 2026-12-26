@@ -77,7 +77,8 @@ export interface HistorialDae {
 }
 
 export interface FiltrosLineasDae {
-  idFinca: number;
+  /** Opcional si se busca por guía. */
+  idFinca?: number;
   q?: string;
   desde?: string;
   hasta?: string;
@@ -86,6 +87,9 @@ export interface FiltrosLineasDae {
 /** Una línea de guía hija a la que se le puede corregir la DAE. */
 export interface LineaDae {
   id: number;
+  /** Finca de la línea (un back anterior no la manda). */
+  idFinca?: number | null;
+  finca?: string | null;
   numeroLinea: number | null;
   idCoordinacion: number;
   numero: number;
@@ -159,7 +163,7 @@ export const useHistorialDae = (id: number) => {
 
 export const useLineasDae = (f: FiltrosLineasDae | null) => {
   const { data, error, isLoading, isValidating, mutate } = useSWR(
-    f ? ['operacion/daes/lineas', f.idFinca, f.q ?? '', f.desde ?? '', f.hasta ?? ''] : null,
+    f ? ['operacion/daes/lineas', f.idFinca ?? null, f.q ?? '', f.desde ?? '', f.hasta ?? ''] : null,
     () => daesService.lineas(f!),
     { revalidateOnFocus: false },
   );

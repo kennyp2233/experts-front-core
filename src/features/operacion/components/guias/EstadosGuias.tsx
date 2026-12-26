@@ -49,9 +49,9 @@ export function SituacionGuiaChip({ guia }: { guia: Pick<GuiaDeIngreso, 'estado'
 }
 
 const COLOR_TEXTO: Record<Situacion['color'], string> = {
-  success: 'success.main',
+  success: 'success.texto',
   default: 'text.secondary',
-  warning: 'warning.dark',
+  warning: 'warning.texto',
   error: 'error.main',
 };
 

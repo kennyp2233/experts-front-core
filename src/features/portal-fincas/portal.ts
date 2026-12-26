@@ -1,5 +1,6 @@
 import useSWR from 'swr';
 import api from '@/shared/services/api';
+import { plural } from '@/features/operacion/utils/formato';
 
 export interface PerfilFinca {
   usuario: string;
@@ -59,10 +60,14 @@ export interface GuiaFinca {
   aerolinea: string | null;
   destino: { codigo: string | null; nombre: string } | null;
   destinoFinal: { codigo: string | null; nombre: string } | null;
+  /** País para el que hace falta la DAE. */
+  paisDestino?: { codigo: string; nombre: string } | null;
   kgPorCaja: number;
   /** Los mismos tipos de caja y parámetros que usa la oficina al coordinar. */
   cajasPorFull: number;
   tiposCaja: Array<{ id: number; codigo: string | null; nombre: string; factorFull: number }>;
+  /** Topes de una carga: los mismos que revisa el servidor. */
+  limites?: { cajasMax: number; kgPorCajaMin: number; kgPorCajaMax: number };
   fincas: Array<{
     id: number;
     nombre: string;
@@ -118,6 +123,11 @@ export const portalService = {
     (await api.post('/portal-fincas/daes', d)).data,
   quitarDae: async (id: number) => (await api.delete(`/portal-fincas/daes/${id}`)).data,
 };
+
+const nf = new Intl.NumberFormat('es-EC', { maximumFractionDigits: 2 });
+/** "1 full · 1 caja", "1,5 fulls · 3 cajas". */
+export const fullsYCajas = (fulls: number, cajas: number) =>
+  `${nf.format(fulls)} ${fulls === 1 ? 'full' : 'fulls'} · ${plural(cajas, 'caja')}`;
 
 const opciones = { revalidateOnFocus: true };
 export const usePerfilFinca = () => useSWR<PerfilFinca>('portal/perfil', portalService.perfil, { revalidateOnFocus: false });

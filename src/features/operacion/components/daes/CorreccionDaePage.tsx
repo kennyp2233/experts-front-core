@@ -21,9 +21,14 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { AppPage, DataTable, type DataTableColumn, VolverLink } from '@/shared/components/ui';
+import { AppPage, CampoFecha, DataTable, type DataTableColumn, VolverLink } from '@/shared/components/ui';
 import { formatDate, getErrorMessage } from '@/shared/utils';
-import { daesService, type LineaDae, type ResultadoCorreccionDae, useLineasDae } from '../../services/daes.service';
+import {
+  daesService,
+  type LineaDae,
+  type ResultadoCorreccionDae,
+  useLineasDae,
+} from '../../services/daes.service';
 import { hoyIso } from '../../utils/cuentas';
 import { num, plural } from '../../utils/formato';
 import { EstadoCoordinacionChip } from '../EstadoCoordinacionChip';
@@ -31,6 +36,38 @@ import { OpcionAutocomplete } from '../coordinar/OpcionAutocomplete';
 import { mascaraDae } from './DaesPage';
 
 const nums = { fontVariantNumeric: 'tabular-nums' } as const;
+
+/** Con esto escrito ya se puede buscar por guía sin elegir la finca. */
+const esGuia = (q: string) => q.replace(/[\s-]/g, '').length >= 6;
+
+/**
+ * Lo que hay que mirar antes de poner `dae` en esas líneas: si cada finca la
+ * tiene registrada y si está vigente el día de cada vuelo.
+ */
+async function revisarDae(dae: string, lineas: LineaDae[]): Promise<string[]> {
+  const avisos: string[] = [];
+  for (const idFinca of new Set(lineas.map((l) => l.idFinca))) {
+    if (!idFinca) continue;
+    const suyas = lineas.filter((l) => l.idFinca === idFinca);
+    const finca = suyas[0].finca ?? 'una de las fincas';
+    const { items } = await daesService.listar({ idFinca, q: dae, todas: true, page: 1, pageSize: 50 });
+    const registros = items.filter((d) => d.activa && d.dae === dae);
+    if (registros.length === 0) {
+      avisos.push(`La DAE ${dae} no está registrada como activa para ${finca}.`);
+      continue;
+    }
+    // El destino de la línea viene como "AMS · NL": si trae el país, la DAE tiene que ser de ese país.
+    const fuera = suyas.filter((l) => {
+      const pais = l.destino?.split(' · ')[1];
+      return !registros.some((d) => (!pais || d.pais === pais) && d.desde <= l.fechaVuelo && l.fechaVuelo <= d.hasta);
+    });
+    if (fuera.length) {
+      const vuelos = [...new Set(fuera.map((l) => formatDate(l.fechaVuelo)))].join(', ');
+      avisos.push(`La DAE ${dae} de ${finca} no está vigente para el destino y la fecha del vuelo (${vuelos}).`);
+    }
+  }
+  return avisos;
+}
 
 const esquema = yup.object({
   daeNueva: yup.string().required().matches(/^055-\d{4}-40-\d{8}$/, 'Formato 055-AAAA-40-XXXXXXXX (año y 8 dígitos).'),
@@ -65,6 +102,8 @@ export function CorreccionDaePage() {
   const [motivo, setMotivo] = useState('');
   const [errores, setErrores] = useState<Partial<Record<Campo, string>>>({});
   const [confirmar, setConfirmar] = useState(false);
+  const [revisando, setRevisando] = useState(false);
+  const [avisosDae, setAvisosDae] = useState<string[]>([]);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resultado, setResultado] = useState<ResultadoCorreccionDae | null>(null);
@@ -79,15 +118,22 @@ export function CorreccionDaePage() {
     return () => clearTimeout(t);
   }, [texto]);
 
+  const buscando = !!idFinca || esGuia(q);
   const { lineas, incompleta, error: errorLineas, isLoading, isValidating, mutate } = useLineasDae(
-    idFinca ? { idFinca, q: q || undefined, desde: desde || undefined, hasta: hasta || undefined } : null,
+    // Sin finca salen todas las líneas de la guía.
+    buscando ? { idFinca: idFinca ?? undefined, q: q || undefined, desde: desde || undefined, hasta: hasta || undefined } : null,
   );
-  const filas = useMemo(() => lineas ?? [], [lineas]);
+  const filas: LineaDae[] = useMemo(() => lineas ?? [], [lineas]);
   const editables = filas.filter((l) => l.editable);
   const elegidas = editables.filter((l) => marcadas.has(l.id));
   const guias = new Set(elegidas.map((l) => l.idCoordinacion)).size;
   const cortadas = new Set(elegidas.filter((l) => l.estado === 'CORTADO').map((l) => l.idCoordinacion)).size;
   const todasMarcadas = editables.length > 0 && elegidas.length === editables.length;
+  /** DAE que se van a reemplazar, con cuántas líneas tiene cada una. */
+  const anteriores = [...new Set(elegidas.map((l) => l.dae || ''))].map((d) => ({
+    dae: d,
+    lineas: elegidas.filter((l) => (l.dae || '') === d).length,
+  }));
 
   const alternar = (id: number) =>
     setMarcadas((s) => {
@@ -101,11 +147,20 @@ export function CorreccionDaePage() {
       await esquema.validate({ daeNueva: dae, motivo }, { abortEarly: false });
       setErrores({});
       setError(null);
-      setConfirmar(true);
     } catch (e) {
       if (!(e instanceof yup.ValidationError)) throw e;
       setErrores(Object.fromEntries(e.inner.map((x) => [x.path, x.message])));
+      return;
     }
+    setRevisando(true);
+    try {
+      setAvisosDae(await revisarDae(dae, elegidas));
+    } catch {
+      setAvisosDae(['No se pudo comprobar si la DAE nueva está registrada y vigente. Revísala en DAEs.']);
+    } finally {
+      setRevisando(false);
+    }
+    setConfirmar(true);
   };
 
   const corregir = async () => {
@@ -156,6 +211,7 @@ export function CorreccionDaePage() {
     { key: 'hija', label: 'Guía hija', mobile: 'subtitle', value: (l) => l.guiaHija },
     { key: 'marca', label: 'Consignatario', value: (l) => l.consignatario, maxWidth: 200 },
     { key: 'destino', label: 'Destino', value: (l) => l.destino },
+    { key: 'finca', label: 'Finca', value: (l) => l.finca, maxWidth: 180 },
     { key: 'producto', label: 'Producto', value: (l) => l.producto, maxWidth: 140 },
     { key: 'cajas', label: 'Cajas', align: 'right', value: (l) => num(l.cajas, 0) },
     {
@@ -212,7 +268,9 @@ export function CorreccionDaePage() {
           onRetry={() => mutate()}
           dense
           maxHeight="50vh"
-          emptyMessage={idFinca ? 'No hay líneas de esa finca con esos filtros.' : 'Elige la finca para ver sus líneas.'}
+          emptyMessage={
+            idFinca ? 'No hay líneas de esa finca con esos filtros.' : buscando ? 'No hay líneas de esa guía con esos filtros.' : 'Elige la finca o escribe la guía para ver sus líneas.'
+          }
           filters={
             <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1.5} alignItems="center" sx={{ width: '100%' }}>
               <Box sx={{ width: 280 }}>
@@ -224,7 +282,6 @@ export function CorreccionDaePage() {
                     setIdFinca(id);
                     limpiarSeleccion();
                   }}
-                  required
                 />
               </Box>
               <TextField
@@ -235,25 +292,25 @@ export function CorreccionDaePage() {
                 sx={{ width: 200 }}
                 slotProps={{ htmlInput: { maxLength: 20 } }}
               />
-              <TextField
-                type="date"
+              <CampoFecha
                 size="small"
+                permiteVacio
                 label="Vuelos desde"
                 value={desde}
-                onChange={(e) => {
-                  setDesde(e.target.value);
+                onChange={(v) => {
+                  setDesde(v);
                   limpiarSeleccion();
                 }}
                 slotProps={{ inputLabel: { shrink: true } }}
                 sx={{ width: 160 }}
               />
-              <TextField
-                type="date"
+              <CampoFecha
                 size="small"
+                permiteVacio
                 label="Hasta"
                 value={hasta}
-                onChange={(e) => {
-                  setHasta(e.target.value);
+                onChange={(v) => {
+                  setHasta(v);
                   limpiarSeleccion();
                 }}
                 slotProps={{ inputLabel: { shrink: true } }}
@@ -299,7 +356,13 @@ export function CorreccionDaePage() {
               fullWidth
               slotProps={{ htmlInput: { maxLength: 200 } }}
             />
-            <Button variant="contained" onClick={revisar} disabled={elegidas.length === 0} sx={{ flexShrink: 0 }}>
+            <Button
+              variant="contained"
+              onClick={revisar}
+              disabled={elegidas.length === 0 || revisando}
+              startIcon={revisando ? <CircularProgress size={14} color="inherit" /> : undefined}
+              sx={{ flexShrink: 0 }}
+            >
               {elegidas.length ? `Corregir ${plural(elegidas.length, 'línea')}` : 'Corregir'}
             </Button>
           </Stack>
@@ -313,6 +376,14 @@ export function CorreccionDaePage() {
             Se cambiará la DAE en {plural(elegidas.length, 'línea')} de {plural(guias, 'guía')} a <b>{dae}</b>.
             {cortadas > 0 && ` ${cortadas === 1 ? 'Una de ellas ya está cortada' : `${cortadas} ya están cortadas`}: después hay que reimprimir sus guías hijas.`}
           </DialogContentText>
+          <DialogContentText sx={{ mt: 1 }}>
+            DAE anterior: {anteriores.map((a) => `${a.dae || 'sin DAE'} (${plural(a.lineas, 'línea')})`).join(', ')}.
+          </DialogContentText>
+          {avisosDae.map((a) => (
+            <Alert key={a} severity="warning" sx={{ mt: 2 }}>
+              {a}
+            </Alert>
+          ))}
           {error && (
             <Alert severity="error" sx={{ mt: 2 }}>
               {error}
@@ -329,7 +400,7 @@ export function CorreccionDaePage() {
             disabled={guardando}
             startIcon={guardando ? <CircularProgress size={14} color="inherit" /> : undefined}
           >
-            Corregir
+            {avisosDae.length ? 'Corregir de todos modos' : 'Corregir'}
           </Button>
         </DialogActions>
       </Dialog>

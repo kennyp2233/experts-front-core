@@ -11,6 +11,7 @@ import { useRouter } from 'next/navigation';
 import { DataTable, type DataTableColumn } from '@/shared/components/ui';
 import { formatDate, toIsoDate } from '@/shared/utils';
 import { useCustomerAwbs } from '../../hooks/useCustomerAwbs';
+import { mensajeEbf } from '../../utils/errores';
 import type {
   AwbState,
   CustomerAwbListItem,
@@ -226,7 +227,7 @@ export function CustomerAwbsListPage() {
       rows={rows}
       getRowId={(r) => String(r.id)}
       loading={isValidating || refreshing}
-      error={error ?? refreshError}
+      error={error || refreshError ? mensajeEbf(error ?? refreshError) : undefined}
       onRetry={() => (error ? mutate() : refresh())}
       onRefresh={refresh}
       onRowClick={(r) => router.push(`/ebf/customer/awbs/${r.id}`)}

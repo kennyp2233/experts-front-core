@@ -1,8 +1,8 @@
 'use client';
 
 import { Chip, Tooltip } from '@mui/material';
-import { formatDateTime } from '@/shared/utils';
-import type { EstadoLineaEbf, ModoEnvioEbf, ResumenEbf, VentanaEbf } from '../../types/ebf';
+import { daysFromToday, formatDateTime } from '@/shared/utils';
+import type { EstadoEbfCoordinacion, EstadoLineaEbf, LineaEstadoEbf, ModoEnvioEbf, ResumenEbf, VentanaEbf } from '../../types/ebf';
 
 type Color = 'success' | 'info' | 'warning' | 'error' | 'default';
 
@@ -30,11 +30,37 @@ const ESTADOS: Record<EstadoLineaEbf, { label: string; labelComparar?: string; c
     ayuda: 'No se sabe cómo se llama en EBF la finca, la marca o el producto.',
   },
   SOLO_EN_EBF: { label: 'Solo en EBF', color: 'default', ayuda: 'Está en EBF pero no en la coordinación.' },
-  ERROR: { label: 'No se pudo enviar', color: 'error', ayuda: 'EBF rechazó el último envío.' },
+  ERROR: { label: 'No se pudo enviar', color: 'error', ayuda: 'El último envío no se pudo hacer.' },
   OMITIDA: { label: 'Se hace a mano', color: 'default', ayuda: 'Se marcó para hacerlo a mano en EBF: no se envía.' },
 };
 
-export function EstadoLineaEbfChip({ estado, enviable }: { estado: EstadoLineaEbf; enviable: boolean }) {
+export function EstadoLineaEbfChip({
+  estado,
+  enviable,
+  incierta = false,
+  porCorregir = false,
+}: {
+  estado: EstadoLineaEbf;
+  enviable: boolean;
+  /** Sin una lectura de EBF que lo respalde (`lineaIncierta`) */
+  incierta?: boolean;
+  /** No se intentó enviar: a la línea le falta algo en la coordinación (p. ej. la DAE) */
+  porCorregir?: boolean;
+}) {
+  if (incierta) {
+    return (
+      <Tooltip title="No se pudo leer EBF: no se sabe si está allá.">
+        <Chip size="small" label="No se sabe" variant="outlined" />
+      </Tooltip>
+    );
+  }
+  if (porCorregir) {
+    return (
+      <Tooltip title="A la línea le falta algo en la coordinación: no se envía hasta corregirlo.">
+        <Chip size="small" label="Por corregir" color="error" variant="outlined" />
+      </Tooltip>
+    );
+  }
   const e = ESTADOS[estado];
   return (
     <Tooltip title={e.ayuda}>
@@ -81,7 +107,32 @@ export function textoVentana(modo: ModoEnvioEbf, v: VentanaEbf): { severidad: 'i
   };
 }
 
-export const leidoHace = (iso: string | null) => (iso ? `Leído de EBF ${formatDateTime(iso)}` : 'Todavía no se leyó EBF');
+type LecturaEbf = EstadoEbfCoordinacion['ebf'];
+
+/** "Datos de las 08:40" si se leyó hoy; si no, "Datos del 25/12/2026 17:00". */
+export const datosDe = (iso: string) => {
+  const fecha = formatDateTime(iso);
+  return daysFromToday(iso) === 0 ? `Datos de las ${fecha.slice(-5)}` : `Datos del ${fecha}`;
+};
+
+export const leidoHace = ({ leidoEn, errorLectura }: LecturaEbf) => {
+  if (!leidoEn) return errorLectura ? 'No se sabe: no se pudo leer EBF' : 'Todavía no se leyó EBF';
+  return errorLectura ? datosDe(leidoEn) : `Leído de EBF ${formatDateTime(leidoEn)}`;
+};
+
+/**
+ * Guía hija de la que no se sabe si está en EBF: nunca se pudo leer, o se
+ * envió después de la última lectura y falta confirmarlo.
+ */
+export function lineaIncierta({ leidoEn, errorLectura }: LecturaEbf, l: LineaEstadoEbf): boolean {
+  if (!leidoEn) return !['FALTA_ENLACE', 'ERROR', 'OMITIDA'].includes(l.estado);
+  return (
+    !!errorLectura &&
+    ['POR_ENVIAR', 'CAMBIO_POR_ENVIAR'].includes(l.estado) &&
+    !!l.enviadaEn &&
+    new Date(l.enviadaEn) > new Date(leidoEn)
+  );
+}
 
 /** Lo que pide atención, en pocas palabras ("2 por enviar · 1 pedir a EBF"). */
 export function resumenCorto(r: ResumenEbf, enviable: boolean): string {
@@ -94,6 +145,13 @@ export function resumenCorto(r: ResumenEbf, enviable: boolean): string {
     r.omitidas && `${r.omitidas} a mano`,
   ].filter(Boolean);
   return partes.length ? partes.join(' · ') : 'Todo en EBF';
+}
+
+/** `resumenCorto`, sin afirmar nada que no salga de una lectura de EBF. */
+export function resumenLectura(e: EstadoEbfCoordinacion): string {
+  if (!e.ebf.leidoEn) return leidoHace(e.ebf);
+  const resumen = resumenCorto(e.resumen, e.enviable);
+  return e.ebf.errorLectura ? `${datosDe(e.ebf.leidoEn)}: ${resumen}` : resumen;
 }
 
 /** Va con EBF si su agencia IATA es de EBF ("EBF-EBF", "EXPERTS - EBFCARGO"…). */

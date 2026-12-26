@@ -1,5 +1,6 @@
 'use client';
 
+import { useContext } from 'react';
 import useSWR from 'swr';
 import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
 import { Print as ImprimirIcon } from '@mui/icons-material';
@@ -10,6 +11,7 @@ import { CODIGOS_AGENCIA, CONCEPTOS_AEROLINEA } from '../../types/coordinacion';
 import type { EmpresaEmisor, LiquidacionGuia } from '../../types/cuentas';
 import { formatoAwb, nombreCorto, num } from '../../utils/formato';
 import { hoyIso, monto, NOMBRE_CARGO_AEROLINEA, textoCargoAgencia } from '../../utils/cuentas';
+import { BotonCerrar, EnLoteContext, tituloConGuia, useTituloPestana } from './BarraImpresion';
 
 // Liquidación al cliente en hoja blanca A4 vertical (reemplaza al Shipment-Invoice del sistema viejo).
 const CSS = `
@@ -197,6 +199,10 @@ export function LiquidacionClienteImpresion({ id }: { id: number }) {
   );
   const empresa = liquidacion?.empresa ?? empresaPedida;
   const sinEmpresa = !!liquidacion && !cargandoEmpresa && !empresa?.nombre;
+  // En lote no hay botón propio que bloquear: sin el emisor la hoja no se dibuja y el lote la da por fallida.
+  const enLote = useContext(EnLoteContext) !== null;
+  const falta = enLote && (cargandoEmpresa || sinEmpresa);
+  useTituloPestana(tituloConGuia('Liquidación', liquidacion?.numeroGuia));
 
   return (
     <Box className="liq-raiz" sx={{ bgcolor: '#e5e7eb', minHeight: '100vh' }}>
@@ -214,7 +220,7 @@ export function LiquidacionClienteImpresion({ id }: { id: number }) {
         <Button variant="contained" startIcon={<ImprimirIcon />} disabled={!liquidacion || cargandoEmpresa || sinEmpresa} onClick={() => window.print()}>
           Imprimir
         </Button>
-        <Button onClick={() => window.close()}>Cerrar</Button>
+        <BotonCerrar volverA={`/operacion/coordinaciones/${id}`} />
       </Stack>
       {error && (
         <Alert severity="error" sx={{ m: 3 }} className="no-imprimir">
@@ -222,12 +228,12 @@ export function LiquidacionClienteImpresion({ id }: { id: number }) {
         </Alert>
       )}
       {sinEmpresa && (
-        <Alert severity="warning" sx={{ m: 3 }} className="no-imprimir">
+        <Alert severity={enLote ? 'error' : 'warning'} sx={{ m: 3 }} className="no-imprimir">
           No se pudieron leer los datos de la empresa: el documento saldría sin el nombre del emisor. Vuelve a cargar la página antes de imprimir.
         </Alert>
       )}
-      {isLoading && <CircularProgress sx={{ m: 4 }} />}
-      {liquidacion && (
+      {(isLoading || (enLote && cargandoEmpresa)) && <CircularProgress sx={{ m: 4 }} />}
+      {liquidacion && !falta && (
         <div className="liq-hojas">
           <Documento l={liquidacion} empresa={empresa} />
         </div>

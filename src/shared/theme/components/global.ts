@@ -16,6 +16,15 @@ export const createGlobalComponents = (mode: 'light' | 'dark'): Components<Theme
             'code, pre, kbd, samp': {
                 fontFamily: '"JetBrains Mono", "SF Mono", Monaco, "Cascadia Code", "Roboto Mono", Consolas, monospace !important',
             },
+            // Foco de teclado visible (MUI quita el contorno de botones, menú y tarjetas).
+            'a:focus-visible, button:focus-visible, [tabindex]:focus-visible, .MuiButtonBase-root.Mui-focusVisible': {
+                outline: `2px solid ${theme.palette.primary.main}`,
+                outlineOffset: 2,
+            },
+            // Dentro de listas, menús, pestañas y tarjetas va por dentro para que no se recorte.
+            '.MuiListItemButton-root.Mui-focusVisible, .MuiMenuItem-root.Mui-focusVisible, .MuiTab-root.Mui-focusVisible, .MuiCardActionArea-root.Mui-focusVisible': {
+                outlineOffset: -2,
+            },
             // Custom scrollbars
             '::-webkit-scrollbar': {
                 width: '12px',
