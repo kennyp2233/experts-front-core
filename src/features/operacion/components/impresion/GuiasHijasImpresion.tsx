@@ -53,9 +53,13 @@ const CSS = `
 @media print {
   body * { visibility: hidden; }
   .hawb-hojas, .hawb-hojas * { visibility: visible; }
-  .hawb-hojas { position: absolute; inset: 0; padding: 0; gap: 0; }
-  .hawb { page-break-after: always; break-after: page; border-width: 0.3mm; }
+  /* En flujo normal: con posición absoluta todas las guías quedaban dentro del alto de una sola hoja. */
+  .hawb-hojas { position: static; display: block; padding: 0; }
+  /* Medio milímetro menos que el ancho imprimible: justo al ancho se pierde el borde derecho. */
+  .hawb { width: 193.5mm; margin: 0; page-break-after: always; break-after: page; border-width: 0.3mm; }
+  .hawb:last-child { page-break-after: auto; break-after: auto; }
   .no-imprimir { display: none !important; }
+  .hawb-raiz { min-height: 0 !important; background: #fff !important; }
 }
 `;
 
@@ -196,7 +200,7 @@ export function GuiasHijasImpresion({ id, guiaHija, url }: { id: number; guiaHij
   );
 
   return (
-    <Box sx={{ bgcolor: '#e5e7eb', minHeight: '100vh' }}>
+    <Box className="hawb-raiz" sx={{ bgcolor: '#e5e7eb', minHeight: '100vh' }}>
       <style>{CSS}</style>
       <Stack
         className="no-imprimir"
@@ -214,7 +218,7 @@ export function GuiasHijasImpresion({ id, guiaHija, url }: { id: number; guiaHij
         <Button onClick={() => window.close()}>Cerrar</Button>
       </Stack>
       {error && (
-        <Alert severity="error" sx={{ m: 3 }}>
+        <Alert severity="error" sx={{ m: 3 }} className="no-imprimir">
           {getErrorMessage(error, 'No se pudieron armar las guías hijas.')}
         </Alert>
       )}

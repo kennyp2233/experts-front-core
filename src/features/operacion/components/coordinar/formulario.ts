@@ -23,6 +23,8 @@ export interface LineaForm {
   registro?: { usuario: string | null; fecha: string | null; origen: string | null };
   idFinca: number | null;
   idProducto: number | null;
+  /** Marca propia de la línea; null = la del consignatario de la guía (y la sigue si cambia). */
+  idConsignatario: number | null;
   idTipoCaja: number | null;
   cajas: string;
   fulls: string;
@@ -58,12 +60,17 @@ export interface CabeceraForm {
   llegada: string;
   numeroManifiesto: string;
   secuencial: string;
+  /** Aerolínea del manifiesto escrita a mano; vacía = la que sale de la ruta. */
+  tipoManifiesto: string;
   /**
    * Ruta (código IATA por tramo: aeropuerto en ORIGEN/DESTINO, aerolínea en VIA). Toda vacía = la de la
    * aerolínea. Se cambia en el 5 % de las guías: Emirates vía CUR, MSC volado por Atlas (5Y)…
    */
   ruta: Record<TipoTramo, string>;
 }
+
+/** Los campos de vuelo y manifiesto: al coordinar y al corregirlos sin reabrir la guía. */
+export type VueloForm = Pick<CabeceraForm, 'vuelo' | 'salida' | 'llegada' | 'numeroManifiesto' | 'secuencial' | 'tipoManifiesto'>;
 
 export type LiquidacionForm = Partial<Record<keyof ValoresLiquidacion, string>>;
 
@@ -126,6 +133,7 @@ export const lineaVacia = (base?: Partial<LineaForm>): LineaForm => ({
   key: nuevaKey(),
   idFinca: null,
   idProducto: null,
+  idConsignatario: null,
   idTipoCaja: null,
   cajas: '',
   fulls: '',
@@ -163,6 +171,7 @@ export const formVacio = (): FormCoordinar => ({
     llegada: '',
     numeroManifiesto: '',
     secuencial: '',
+    tipoManifiesto: '',
     ruta: rutaVacia(),
   },
   lineas: [lineaVacia()],
@@ -204,13 +213,25 @@ export function recalcularLinea(l: LineaForm, p: ParametrosCoordinacion | undefi
 export const lineaCompleta = (l: LineaForm) =>
   l.idFinca !== null && l.idProducto !== null && numero(l.cajas) !== undefined && numero(l.pesoKg) !== undefined;
 
+/** Las líneas que van al servidor, en el orden del pedido (los avisos vienen con esa posición). */
+export const lineasDelPedido = (f: FormCoordinar) => f.lineas.filter(lineaCompleta);
+
+/** Fila que solo tiene lo copiado de la anterior (producto, tipo de caja, comienzo de la DAE): no cuenta. */
+const filaSinTocar = (l: LineaForm) =>
+  l.idFinca === null && !l.cajas.trim() && !l.fulls.trim() && !l.pesoKg.trim() && !l.nota.trim() && !l.factura.trim();
+
+/** Hay más de una marca entre la de la guía y las de sus líneas. */
+export const tieneVariasMarcas = (f: FormCoordinar) =>
+  f.lineas.some((l) => l.idConsignatario !== null && l.idConsignatario !== f.cabecera.idConsignatario);
+
 export function aDto(f: FormCoordinar): GuardarCoordinacionDto | null {
   const c = f.cabecera;
   if (!c.idGuiaMadre || !c.idConsignatario || !c.idAgenciaIata || !c.idDestinoAwb || !c.fechaVuelo) return null;
-  const lineas: LineaCoordinacionDto[] = f.lineas.filter(lineaCompleta).map((l) => ({
+  const lineas: LineaCoordinacionDto[] = lineasDelPedido(f).map((l) => ({
     idLinea: l.idLinea,
     idFinca: l.idFinca!,
     idProducto: l.idProducto!,
+    idConsignatario: l.idConsignatario ?? c.idConsignatario!,
     cantidadCajas: numero(l.cajas)!,
     idTipoCaja: l.idTipoCaja ?? undefined,
     fulls: numero(l.fulls),
@@ -218,7 +239,8 @@ export function aDto(f: FormCoordinar): GuardarCoordinacionDto | null {
     tallos: numero(l.tallos),
     valor: numero(l.valor),
     // El servidor exige la DAE; se manda vacía para que la vista previa avise.
-    dae: l.dae.trim() || '-',
+    // El comienzo que se copia de la fila anterior, sin el número, también es vacía.
+    dae: (l.dae.trim() === prefijoDae(l.dae) ? '' : l.dae.trim()) || '-',
     largo: numero(l.largo),
     ancho: numero(l.ancho),
     alto: numero(l.alto),
@@ -249,7 +271,7 @@ export function aDto(f: FormCoordinar): GuardarCoordinacionDto | null {
 
 /** "2026-10-20T10:11" (hora local) ↔ ISO. */
 const aIso = (local: string) => (local ? new Date(local).toISOString() : undefined);
-const aLocal = (iso: string | null | undefined) => {
+export const aLocal = (iso: string | null | undefined) => {
   if (!iso) return '';
   const d = new Date(iso);
   const p = (n: number) => String(n).padStart(2, '0');
@@ -267,13 +289,21 @@ function rutasDto(c: CabeceraForm): GuardarCoordinacionDto['rutas'] {
   return tramos;
 }
 
-function vueloDto(c: CabeceraForm): GuardarCoordinacionDto['vuelo'] {
+/** Aerolínea del manifiesto según la ruta: la del primer tramo volado (la misma regla del servidor). */
+export function tipoSegunRuta(ruta: Partial<Record<TipoTramo, string>>, porDefecto: Partial<Record<TipoTramo, string>>): string {
+  const propia = TIPOS_TRAMO.some((t) => t !== 'ORIGEN' && ruta[t]?.trim());
+  const r = propia ? ruta : porDefecto;
+  return (r.VIA1?.trim() || r.VIA2?.trim() || r.VIA3?.trim() || '').toUpperCase();
+}
+
+export function vueloDto(c: VueloForm): GuardarCoordinacionDto['vuelo'] {
   const v = {
     vuelo: c.vuelo.trim().toUpperCase() || undefined,
     salida: aIso(c.salida),
     llegada: aIso(c.llegada),
     numeroManifiesto: c.numeroManifiesto.replace(/\D/g, '') || undefined,
     secuencial: c.secuencial.replace(/\D/g, '') || undefined,
+    tipo: c.tipoManifiesto.trim().toUpperCase() || undefined,
   };
   return Object.values(v).some(Boolean) ? v : undefined;
 }
@@ -321,7 +351,7 @@ export function faltantes(f: FormCoordinar, nombresFinca: Record<number, string>
   if (!c.fechaVuelo) out.push({ campo: ID_CAMPO.fecha, mensaje: 'Falta la fecha de vuelo.' });
   if (!c.idDestinoAwb) out.push({ campo: ID_CAMPO.destino, mensaje: 'Elige el destino de la guía.' });
   if (!c.idAgenciaIata) out.push({ campo: ID_CAMPO.agencia, mensaje: 'Elige la agencia IATA.' });
-  const usadas = f.lineas.filter((l) => l.idFinca !== null || l.idProducto !== null || l.cajas.trim());
+  const usadas = f.lineas.filter((l, i) => !filaSinTocar(l) || (i === 0 && l.idProducto !== null));
   usadas.forEach((l) => {
     const n = f.lineas.indexOf(l) + 1;
     const fila = l.idFinca !== null && nombresFinca[l.idFinca] ? `Fila ${n} (${nombresFinca[l.idFinca]})` : `Fila ${n}`;
@@ -334,9 +364,21 @@ export function faltantes(f: FormCoordinar, nombresFinca: Record<number, string>
   return out;
 }
 
+/** Vuelo y manifiesto guardados → campos del formulario. */
+export function vueloDesdeDetalle(c: CoordinacionDetalle): VueloForm {
+  const via = c.rutas.find((r) => r.tipoRuta.startsWith('VIA') && (r.vuelo || r.fechaHoraSalida || r.fechaHoraLlegada));
+  return {
+    vuelo: via?.vuelo ?? c.manifiesto?.vuelo ?? '',
+    salida: aLocal(via?.fechaHoraSalida),
+    llegada: aLocal(via?.fechaHoraLlegada),
+    numeroManifiesto: c.manifiesto?.numero ?? '',
+    secuencial: c.manifiesto?.secuencial ?? '',
+    tipoManifiesto: c.manifiesto?.tipoManual ? (c.manifiesto.tipo ?? '') : '',
+  };
+}
+
 /** Coordinación guardada → formulario (para editar). */
 export function desdeDetalle(c: CoordinacionDetalle): FormCoordinar {
-  const via = c.rutas.find((r) => r.tipoRuta.startsWith('VIA') && (r.vuelo || r.fechaHoraSalida));
   const normal = c.liquidaciones.find((l) => l.tipo === 'NORMAL');
   const extra = c.corteExtra ? c.liquidaciones.find((l) => l.tipo === 'CORTE_EXTRA') : undefined;
   const liquidacion: LiquidacionForm = {};
@@ -368,11 +410,7 @@ export function desdeDetalle(c: CoordinacionDetalle): FormCoordinar {
       fechaVuelo: c.fechaVuelo.slice(0, 10),
       referencia: c.referencia ?? '',
       nota: c.nota ?? '',
-      vuelo: via?.vuelo ?? c.manifiesto?.vuelo ?? '',
-      salida: aLocal(via?.fechaHoraSalida),
-      llegada: aLocal(via?.fechaHoraLlegada),
-      numeroManifiesto: c.manifiesto?.numero ?? '',
-      secuencial: c.manifiesto?.secuencial ?? '',
+      ...vueloDesdeDetalle(c),
       ruta: { ...rutaVacia(), ...Object.fromEntries(c.rutas.filter((r) => r.codigo).map((r) => [r.tipoRuta, r.codigo!])) },
     },
     lineas: c.guias.flatMap((g) =>
@@ -382,6 +420,7 @@ export function desdeDetalle(c: CoordinacionDetalle): FormCoordinar {
           registro: { usuario: l.usuario, fecha: l.fechaRegistro, origen: l.origen },
           idFinca: g.finca?.id ?? null,
           idProducto: l.producto?.id ?? null,
+          idConsignatario: g.consignatario && g.consignatario.id !== c.consignatario?.id ? g.consignatario.id : null,
           idTipoCaja: l.tipoCaja?.id ?? null,
           cajas: texto(l.cantidadCajas, 0),
           fulls: texto(l.fulls, 4),

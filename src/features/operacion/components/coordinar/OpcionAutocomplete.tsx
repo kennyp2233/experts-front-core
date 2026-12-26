@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import useSWR from 'swr';
 import { Autocomplete, Box, TextField, Typography } from '@mui/material';
 import { operacionService } from '../../services/operacion.service';
@@ -29,6 +29,8 @@ interface Props {
   sinResultados?: React.ReactNode;
   /** Solo guías: las libres de esta aerolínea (como el combo del sistema viejo). */
   idAerolinea?: number | null;
+  /** Opciones que van primero, en su propio grupo y en este orden (p. ej. los productos de la finca). */
+  primero?: { titulo: string; ids: number[]; resto: string };
 }
 
 /** Las props de la opción sin su `key` (MUI la arma con la etiqueta; se usa el id). */
@@ -40,10 +42,24 @@ const sinKey = <T extends object>(props: T): Omit<T, 'key'> => {
 
 const etiqueta = (o: Opcion, conCodigo: boolean) => (conCodigo && o.codigo ? `${o.codigo} · ${o.nombre}` : o.nombre);
 
+const sinTildes = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[^\p{L}\p{N}]/gu, '')
+    .toLowerCase();
+
+/** La opción contiene lo escrito (sin mirar tildes, espacios ni guiones: "11763846" encuentra "369-1176 3846"). */
+const contiene = (o: Opcion, buscado: string) =>
+  sinTildes(buscado) !== '' && [o.nombre, o.codigo, o.detalle].some((x) => x && sinTildes(x).includes(sinTildes(buscado)));
+
 /**
  * Buscador de datos maestros activos (GET /operacion/opciones/:tipo). Busca
  * mientras se escribe (300 ms) y, si llega un id ya elegido (al editar), trae
  * esa opción para mostrar su nombre.
+ *
+ * Teclado: al escribir queda marcada la primera opción, y Enter o Tab la eligen
+ * (en el combo del viejo, escribir y salir ya elegía). Sin escribir nada no se
+ * marca ni se elige ninguna: pasar por un campo opcional no lo llena.
  */
 export function OpcionAutocomplete({
   tipo,
@@ -62,6 +78,7 @@ export function OpcionAutocomplete({
   mostrarDetalle = false,
   sinResultados = 'Sin resultados',
   idAerolinea,
+  primero,
 }: Props) {
   const [texto, setTexto] = useState('');
   const [q, setQ] = useState('');
@@ -87,26 +104,62 @@ export function OpcionAutocomplete({
   );
   const actual = value === null ? null : elegida?.id === value ? elegida : (porId?.find((o) => o.id === value) ?? null);
 
-  const lista = opciones ?? [];
-  const conElegida = actual && !lista.some((o) => o.id === actual.id) ? [actual, ...lista] : lista;
+  const idsPrimero = primero?.ids.length ? primero.ids : null;
+  const { data: opcionesPrimero } = useSWR(
+    idsPrimero && !disabled ? ['operacion/opciones', tipo, 'primero', idsPrimero.join(',')] : null,
+    () => operacionService.opciones(tipo, '', idsPrimero!, undefined, 100),
+    { revalidateOnFocus: false },
+  );
+
+  // Mientras llega la respuesta de lo último escrito se ve la lista anterior: de ella solo vale lo que coincide.
+  const pendiente = texto !== '' && (texto !== q || isLoading);
+  const { lista, visibles, delGrupo } = useMemo(() => {
+    const encontradas = opciones ?? [];
+    const deLaFinca = (idsPrimero ?? [])
+      .map((i) => opcionesPrimero?.find((o) => o.id === i))
+      .filter((o): o is Opcion => !!o);
+    const grupo = new Set(deLaFinca.map((o) => o.id));
+    const todas = [...deLaFinca, ...encontradas.filter((o) => !grupo.has(o.id))];
+    const halladas = new Set(encontradas.map((o) => o.id));
+    const ver = new Set(
+      todas.filter((o) => texto === '' || contiene(o, texto) || (!pendiente && halladas.has(o.id))).map((o) => o.id),
+    );
+    // La elegida va siempre en la lista (la pide MUI), pero al buscar otra no se muestra si no coincide.
+    if (actual && !todas.some((o) => o.id === actual.id)) {
+      todas.splice(deLaFinca.length, 0, actual);
+      if (texto === '') ver.add(actual.id);
+    }
+    return { lista: todas, visibles: ver, delGrupo: grupo };
+  }, [opciones, opcionesPrimero, idsPrimero, texto, pendiente, actual]);
 
   return (
     <Autocomplete
       id={id}
       size={size}
       fullWidth
-      options={conElegida}
+      options={lista}
       value={actual}
-      loading={isLoading}
+      loading={isLoading || pendiente}
+      loadingText="Buscando…"
       disabled={disabled}
-      filterOptions={(x) => x}
+      filterOptions={(xs) => xs.filter((o) => visibles.has(o.id))}
+      groupBy={primero && delGrupo.size ? (o) => (delGrupo.has(o.id) ? primero.titulo : primero.resto) : undefined}
+      autoHighlight={texto !== ''}
+      autoSelect={texto !== ''}
+      onKeyDown={(e) => {
+        // Enter con algo escrito y nada que elegir todavía: se queda en el campo en vez de perderlo.
+        if (e.key === 'Enter' && texto !== '' && visibles.size === 0) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
       onChange={(_, o) => {
+        setTexto('');
         setElegida(o);
         onChange(o?.id ?? null, o);
       }}
       onInputChange={(_, v, reason) => {
-        if (reason === 'input') setTexto(v);
-        if (reason === 'clear') setTexto('');
+        setTexto(reason === 'input' ? v : '');
       }}
       getOptionLabel={(o) => etiqueta(o, conCodigo)}
       isOptionEqualToValue={(a, b) => a.id === b.id}
@@ -134,7 +187,8 @@ export function OpcionAutocomplete({
           error={error}
           helperText={helperText ?? (mostrarDetalle && actual?.detalle ? actual.detalle : undefined)}
           placeholder={sinEtiqueta ? (placeholder ?? label) : placeholder}
-          inputProps={{ ...p.inputProps, 'aria-label': label }}
+          // `data-buscando`: hay algo escrito sin elegir (lo mira `useAtajos` antes de grabar).
+          inputProps={{ ...p.inputProps, 'aria-label': label, ...(texto !== '' ? { 'data-buscando': '' } : {}) }}
         />
       )}
     />

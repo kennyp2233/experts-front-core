@@ -21,6 +21,9 @@ import { kg, nombreCorto, num, plural, usd } from '../../utils/formato';
 
 const nums = { fontVariantNumeric: 'tabular-nums' } as const;
 
+/** La guía lleva más de una marca: solo entonces se muestra la de cada guía hija. */
+export const variasMarcas = (guias: GuiaHija[]) => new Set(guias.map((g) => g.consignatario?.id)).size > 1;
+
 function Lineas({ guia }: { guia: GuiaHija }) {
   return (
     <Table size="small" sx={{ '& td, & th': { borderBottom: 'none', py: 0.5 } }}>
@@ -67,6 +70,7 @@ function Lineas({ guia }: { guia: GuiaHija }) {
 /** Guías hijas (HAWB) de la coordinación; cada fila se despliega en sus líneas. */
 export function GuiasHijasTabla({ guias }: { guias: GuiaHija[] }) {
   const [abiertas, setAbiertas] = useState<Record<number, boolean>>({});
+  const conMarca = variasMarcas(guias);
   const tot = guias.reduce(
     (a, g) => ({ cajas: a.cajas + g.totalPiezas, fulls: a.fulls + g.totalFulls, kg: a.kg + g.pesoBruto }),
     { cajas: 0, fulls: 0, kg: 0 },
@@ -92,6 +96,7 @@ export function GuiasHijasTabla({ guias }: { guias: GuiaHija[] }) {
             <TableCell align="right">Cajas</TableCell>
             <TableCell align="right">Fulls</TableCell>
             <TableCell align="right">Kg</TableCell>
+            {conMarca && <TableCell>Marca</TableCell>}
           </TableRow>
         </TableHead>
         <TableBody>
@@ -138,10 +143,11 @@ export function GuiasHijasTabla({ guias }: { guias: GuiaHija[] }) {
                       <TableCell align="right" sx={nums}>{num(g.pesoBruto)}</TableCell>
                     </>
                   )}
+                  {conMarca && <TableCell>{g.consignatario?.nombre ?? '—'}</TableCell>}
                 </TableRow>
                 {abierta && (
                   <TableRow>
-                    <TableCell colSpan={7} sx={{ pt: 0 }}>
+                    <TableCell colSpan={conMarca ? 8 : 7} sx={{ pt: 0 }}>
                       <Collapse in appear>
                         <Box sx={{ py: 1, pl: 5, bgcolor: 'action.hover', borderRadius: 1, mb: 1 }}>
                           <Lineas guia={g} />
@@ -159,6 +165,7 @@ export function GuiasHijasTabla({ guias }: { guias: GuiaHija[] }) {
             <TableCell align="right" sx={nums}>{num(tot.cajas, 0)}</TableCell>
             <TableCell align="right" sx={nums}>{num(tot.fulls)}</TableCell>
             <TableCell align="right" sx={nums}>{kg(tot.kg)}</TableCell>
+            {conMarca && <TableCell />}
           </TableRow>
         </TableBody>
       </Table>

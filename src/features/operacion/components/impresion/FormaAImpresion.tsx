@@ -35,7 +35,7 @@ const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const CSS = `
 @page { size: 216mm 356mm; margin: 8mm; }
 .fa-hojas { display: flex; justify-content: center; padding: 8mm 0; }
-.fa { width: 200mm; min-height: 340mm; box-sizing: border-box; background: #fff; color: #000; padding: 5mm;
+.fa { width: 200mm; min-height: 340mm; box-sizing: border-box; background: #fff; color: #000;
   font: 8pt Arial, Helvetica, sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.25); display: grid;
   grid-template-rows: auto 1fr auto; border: 0.4mm solid #000; }
 .fa * { box-sizing: border-box; }
@@ -55,6 +55,8 @@ const CSS = `
   border-bottom: 0.3mm solid #000; border-right: 0.3mm solid #000; }
 .fa td { vertical-align: top; padding: 2mm; border-right: 0.3mm solid #000; font-weight: 700; text-transform: uppercase; }
 .fa th:last-child, .fa td:last-child { border-right: none; }
+/* La fila vacía del final toma el alto que sobra: los productos quedan seguidos y las líneas llegan abajo. */
+.fa .resto td { height: 100%; padding: 0; }
 .fa .n { text-align: right; white-space: nowrap; }
 .fa .abajo { display: grid; grid-template-columns: 1fr 1fr; border-top: 0.4mm solid #000; }
 .fa .abajo > div { padding: 2mm; min-height: 62mm; display: flex; flex-direction: column; gap: 2mm; }
@@ -62,7 +64,8 @@ const CSS = `
 .fa .texto { font-size: 7pt; line-height: 1.35; }
 .fa .linea { margin-top: auto; border-top: 0.2mm solid #000; padding-top: 1mm; font-size: 6.5pt; text-align: center; }
 .fa .lugar { font-weight: 700; text-align: center; }
-@media print { .fa { box-shadow: none; } }
+/* Medio milímetro menos que el área imprimible: con la medida exacta se puede perder el borde. */
+@media print { .fa { box-shadow: none; width: 199.5mm; min-height: 339.5mm; } }
 `;
 
 /**
@@ -184,6 +187,14 @@ export function FormaAImpresion({ id }: { id: number }) {
                   <td>{d.fecha}</td>
                 </tr>
               )}
+              <tr className="resto" aria-hidden>
+                <td />
+                <td />
+                <td />
+                <td />
+                <td />
+                <td />
+              </tr>
             </tbody>
           </table>
           <div className="abajo">

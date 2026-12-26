@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import * as yup from 'yup';
 import {
   Alert,
   Box,
@@ -20,19 +22,24 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { Add as AddIcon, DeleteOutline as QuitarIcon, Search as SearchIcon } from '@mui/icons-material';
+import {
+  Add as AddIcon,
+  DeleteOutline as QuitarIcon,
+  EditOutlined as EditarIcon,
+  History as HistorialIcon,
+  RestoreOutlined as ReactivarIcon,
+  Search as SearchIcon,
+} from '@mui/icons-material';
 import { AppPage, DataTable, type DataTableColumn } from '@/shared/components/ui';
 import { useToast } from '@/shared/providers';
 import { formatDate, getErrorMessage } from '@/shared/utils';
-import { useDaes } from '../../hooks/useCuentas';
-import { cuentasService } from '../../services/cuentas.service';
-import type { DaeRegistro } from '../../types/cuentas';
+import { type DaeRegistro, daesService, duplicadaEnOtraFinca, useDaesOficina } from '../../services/daes.service';
 import { hoyIso, mesDe } from '../../utils/cuentas';
 import { OpcionAutocomplete } from '../coordinar/OpcionAutocomplete';
+import { HistorialDaeDialog } from './HistorialDaeDialog';
 
 const nums = { fontVariantNumeric: 'tabular-nums' } as const;
-/** Lo máximo que devuelve el back por consulta. */
-const TOPE = 300;
+const POR_PAGINA = 50;
 const FORMATO_DAE = /^055-\d{4}-40-\d{8}$/;
 
 /**
@@ -60,32 +67,77 @@ export function mascaraDae(raw: string): string {
   return serie ? `055-${anio}-40-${serie}` : anio ? `055-${anio}` : '055-';
 }
 
-function RegistrarDaeDialog({ onClose, onGuardada }: { onClose: () => void; onGuardada: () => void }) {
+const estadoDae = (d: DaeRegistro) => (!d.activa ? 'Inactiva' : d.vigente ? 'Vigente' : d.hasta < hoyIso() ? 'Vencida' : 'Futura');
+
+const esquemaDae = yup.object({
+  idFinca: yup.number().nullable().required('Elige la finca.'),
+  pais: yup.string().nullable().required('Elige el país de destino.'),
+  desde: yup.string().required('Falta la fecha.'),
+  hasta: yup
+    .string()
+    .required('Falta la fecha.')
+    .test('orden', 'Es anterior a "desde".', (v, ctx) => !v || !ctx.parent.desde || v >= ctx.parent.desde),
+  dae: yup.string().required('Falta el número.').matches(FORMATO_DAE, 'Formato 055-AAAA-40-XXXXXXXX (año y 8 dígitos).'),
+});
+type CampoDae = keyof yup.InferType<typeof esquemaDae>;
+
+/** Alta de una DAE o, si llega `editar`, cambio de su número, fechas o país. */
+function DaeDialog({ editar, onClose, onGuardada }: { editar?: DaeRegistro; onClose: () => void; onGuardada: () => void }) {
   const toast = useToast();
-  const [idFinca, setIdFinca] = useState<number | null>(null);
-  const [pais, setPais] = useState<{ id: number; sigla: string } | null>(null);
   const hoy = hoyIso();
-  const [desde, setDesde] = useState(hoy);
-  const [hasta, setHasta] = useState(mesDe(hoy).hasta);
-  const [dae, setDae] = useState('055-');
+  const [idFinca, setIdFinca] = useState<number | null>(editar?.idFinca ?? null);
+  const [pais, setPais] = useState<{ id: number | null; sigla: string } | null>(
+    editar ? { id: editar.idPais, sigla: editar.pais } : null,
+  );
+  const [desde, setDesde] = useState(editar?.desde ?? hoy);
+  const [hasta, setHasta] = useState(editar?.hasta ?? mesDe(hoy).hasta);
+  const [dae, setDae] = useState(editar?.dae ?? '055-');
+  const [motivo, setMotivo] = useState('');
+  const [errores, setErrores] = useState<Partial<Record<CampoDae, string>>>({});
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [duplicadaEn, setDuplicadaEn] = useState<string | null>(null);
 
-  const daeValida = FORMATO_DAE.test(dae);
-  const fechasOk = !!desde && !!hasta && hasta >= desde;
-  const completo = !!idFinca && !!pais && fechasOk && daeValida;
+  const sinCambios =
+    !!editar && editar.pais === pais?.sigla && editar.desde === desde && editar.hasta === hasta && editar.dae === dae;
 
-  const guardar = async () => {
-    if (!completo) return;
+  const guardar = async (confirmarDuplicada = false) => {
+    let datos: yup.InferType<typeof esquemaDae>;
+    try {
+      // Las DAE del sistema viejo pueden no seguir el formato: solo se exige al escribir una nueva.
+      const esquema = editar && editar.dae === dae ? esquemaDae.shape({ dae: yup.string().required() }) : esquemaDae;
+      datos = await esquema.validate({ idFinca, pais: pais?.sigla ?? null, desde, hasta, dae }, { abortEarly: false });
+      setErrores({});
+    } catch (e) {
+      if (!(e instanceof yup.ValidationError)) throw e;
+      setErrores(Object.fromEntries(e.inner.map((x) => [x.path, x.message])));
+      return;
+    }
     setGuardando(true);
     setError(null);
+    setDuplicadaEn(null);
     try {
-      await cuentasService.crearDae({ idFinca, pais: pais.sigla, desde, hasta, dae });
-      toast.success(`DAE ${dae} registrada.`);
+      const confirmacion = confirmarDuplicada ? { confirmarDuplicada: true } : {};
+      if (editar) {
+        await daesService.editar(editar.id, {
+          pais: datos.pais,
+          desde,
+          hasta,
+          ...(dae !== editar.dae ? { dae } : {}),
+          ...(motivo.trim() ? { motivo: motivo.trim() } : {}),
+          ...confirmacion,
+        });
+        toast.success(`DAE ${dae} actualizada.`);
+      } else {
+        await daesService.crear({ idFinca: datos.idFinca, pais: datos.pais, desde, hasta, dae, ...confirmacion });
+        toast.success(`DAE ${dae} registrada.`);
+      }
       onGuardada();
       onClose();
     } catch (e) {
-      setError(getErrorMessage(e, 'No se pudo registrar la DAE.'));
+      const otra = duplicadaEnOtraFinca(e);
+      if (otra) setDuplicadaEn(otra);
+      else setError(getErrorMessage(e, 'No se pudo guardar la DAE.'));
     } finally {
       setGuardando(false);
     }
@@ -93,13 +145,27 @@ function RegistrarDaeDialog({ onClose, onGuardada }: { onClose: () => void; onGu
 
   return (
     <Dialog open onClose={guardando ? undefined : onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Registrar DAE</DialogTitle>
+      <DialogTitle>{editar ? 'Editar DAE' : 'Registrar DAE'}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           <Typography variant="body2" color="text.secondary">
-            La DAE vale para una finca y un país de destino entre dos fechas. Al coordinar se propone la que esté vigente el día del vuelo.
+            {editar
+              ? 'El cambio vale para las próximas coordinaciones y queda en el historial. Las guías que ya tienen esta DAE no cambian: para eso está Corrección de DAE.'
+              : 'La DAE vale para una finca y un país de destino entre dos fechas. Al coordinar se propone la que esté vigente el día del vuelo.'}
           </Typography>
-          <OpcionAutocomplete tipo="fincas" label="Finca" value={idFinca} onChange={(id) => setIdFinca(id)} required />
+          <OpcionAutocomplete
+            tipo="fincas"
+            label="Finca"
+            value={idFinca}
+            onChange={(id) => {
+              setIdFinca(id);
+              setDuplicadaEn(null);
+            }}
+            required
+            disabled={!!editar}
+            error={!!errores.idFinca}
+            helperText={errores.idFinca}
+          />
           <OpcionAutocomplete
             tipo="paises"
             label="País de destino"
@@ -107,6 +173,8 @@ function RegistrarDaeDialog({ onClose, onGuardada }: { onClose: () => void; onGu
             onChange={(id, o) => setPais(id && o?.codigo ? { id, sigla: o.codigo } : null)}
             conCodigo
             required
+            error={!!errores.pais}
+            helperText={errores.pais}
           />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField
@@ -114,6 +182,8 @@ function RegistrarDaeDialog({ onClose, onGuardada }: { onClose: () => void; onGu
               label="Vigente desde"
               value={desde}
               onChange={(e) => setDesde(e.target.value)}
+              error={!!errores.desde}
+              helperText={errores.desde}
               slotProps={{ inputLabel: { shrink: true } }}
               fullWidth
               required
@@ -123,8 +193,8 @@ function RegistrarDaeDialog({ onClose, onGuardada }: { onClose: () => void; onGu
               label="Hasta"
               value={hasta}
               onChange={(e) => setHasta(e.target.value)}
-              error={!!desde && !!hasta && hasta < desde}
-              helperText={!!desde && !!hasta && hasta < desde ? 'Es anterior a "desde".' : undefined}
+              error={!!errores.hasta}
+              helperText={errores.hasta}
               slotProps={{ inputLabel: { shrink: true } }}
               fullWidth
               required
@@ -133,17 +203,29 @@ function RegistrarDaeDialog({ onClose, onGuardada }: { onClose: () => void; onGu
           <TextField
             label="Número de DAE"
             value={dae}
-            onChange={(e) => setDae(mascaraDae(e.target.value))}
+            onChange={(e) => {
+              setDae(mascaraDae(e.target.value));
+              setDuplicadaEn(null);
+            }}
             placeholder="055-AAAA-40-XXXXXXXX"
             required
-            error={dae.length > 4 && !daeValida && dae.length >= 20}
-            helperText={
-              dae.length >= 20 && !daeValida
-                ? 'Formato 055-AAAA-40-XXXXXXXX (año y 8 dígitos).'
-                : 'Escribe el año y los 8 dígitos; el 055 y el 40 se ponen solos.'
-            }
-            slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 20, style: { fontVariantNumeric: 'tabular-nums' } } }}
+            error={!!errores.dae}
+            helperText={errores.dae ?? 'Escribe el año y los 8 dígitos; el 055 y el 40 se ponen solos.'}
+            slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 20, style: nums } }}
           />
+          {editar && (
+            <TextField
+              label="Motivo (opcional)"
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+              slotProps={{ htmlInput: { maxLength: 200 } }}
+            />
+          )}
+          {duplicadaEn && (
+            <Alert severity="warning">
+              Esta DAE ya está registrada en <b>{duplicadaEn}</b>. No se guardó. Si es correcto que se repita, confírmalo.
+            </Alert>
+          )}
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>
       </DialogContent>
@@ -153,11 +235,11 @@ function RegistrarDaeDialog({ onClose, onGuardada }: { onClose: () => void; onGu
         </Button>
         <Button
           variant="contained"
-          onClick={guardar}
-          disabled={!completo || guardando}
+          onClick={() => guardar(!!duplicadaEn)}
+          disabled={guardando || sinCambios}
           startIcon={guardando ? <CircularProgress size={14} color="inherit" /> : undefined}
         >
-          Registrar
+          {duplicadaEn ? 'Guardar de todos modos' : editar ? 'Guardar cambios' : 'Registrar'}
         </Button>
       </DialogActions>
     </Dialog>
@@ -166,37 +248,58 @@ function RegistrarDaeDialog({ onClose, onGuardada }: { onClose: () => void; onGu
 
 /**
  * DAE desde la oficina (el "Actualizar FUE" del sistema viejo): las fincas
- * registran las suyas en su portal; aquí se consultan todas y se registra la que
- * falta. Las que vienen del sistema viejo se ven pero no se desactivan mientras
- * ese sistema mande.
+ * registran las suyas en su portal; aquí se consultan todas, se registra la que
+ * falta y se corrigen. Las que vienen del sistema viejo se ven pero no se
+ * cambian mientras ese sistema mande.
  */
 export function DaesPage() {
   const toast = useToast();
   const [idFinca, setIdFinca] = useState<number | null>(null);
   const [texto, setTexto] = useState('');
   const [q, setQ] = useState('');
-  const [soloVigentes, setSoloVigentes] = useState(true);
+  const [todas, setTodas] = useState(false);
+  const [page, setPage] = useState(1);
   const [nueva, setNueva] = useState(false);
+  const [aEditar, setAEditar] = useState<DaeRegistro | null>(null);
+  const [aHistorial, setAHistorial] = useState<DaeRegistro | null>(null);
+  const [aReactivar, setAReactivar] = useState<{ dae: DaeRegistro; duplicadaEn: string } | null>(null);
   const [aQuitar, setAQuitar] = useState<DaeRegistro | null>(null);
   const [quitando, setQuitando] = useState(false);
 
   useEffect(() => {
-    const t = setTimeout(() => setQ(texto.trim()), 350);
+    const t = setTimeout(() => {
+      setQ(texto.trim());
+      setPage(1);
+    }, 350);
     return () => clearTimeout(t);
   }, [texto]);
 
-  const filtros = useMemo(
-    () => ({ idFinca: idFinca ?? undefined, q: q || undefined, vigentes: soloVigentes }),
-    [idFinca, q, soloVigentes],
-  );
-  const { daes, error, isLoading, isValidating, mutate } = useDaes(filtros);
-  const filas = daes ?? [];
+  const { daes, error, isLoading, isValidating, mutate } = useDaesOficina({
+    idFinca: idFinca ?? undefined,
+    q: q || undefined,
+    todas,
+    page,
+    pageSize: POR_PAGINA,
+  });
+
+  const reactivar = async (d: DaeRegistro, confirmarDuplicada = false) => {
+    setAReactivar(null);
+    try {
+      await daesService.reactivar(d.id, confirmarDuplicada);
+      toast.success(`DAE ${d.dae} reactivada.`);
+      mutate();
+    } catch (e) {
+      const otra = duplicadaEnOtraFinca(e);
+      if (otra) setAReactivar({ dae: d, duplicadaEn: otra });
+      else toast.error(getErrorMessage(e, 'No se pudo reactivar la DAE.'));
+    }
+  };
 
   const quitar = async () => {
     if (!aQuitar) return;
     setQuitando(true);
     try {
-      await cuentasService.quitarDae(aQuitar.id);
+      await daesService.quitar(aQuitar.id);
       toast.success(`DAE ${aQuitar.dae} desactivada.`);
       setAQuitar(null);
       mutate();
@@ -226,17 +329,24 @@ export function DaesPage() {
     {
       key: 'vigente',
       label: 'Estado',
-      value: (d) => (d.vigente ? 'Vigente' : d.hasta < hoyIso() ? 'Vencida' : 'Futura'),
+      value: (d) => estadoDae(d),
       render: (d) => (
         <Chip
           size="small"
           variant={d.vigente ? 'filled' : 'outlined'}
           color={d.vigente ? 'success' : 'default'}
-          label={d.vigente ? 'Vigente' : d.hasta < hoyIso() ? 'Vencida' : 'Futura'}
+          label={estadoDae(d)}
         />
       ),
     },
     { key: 'por', label: 'Registrada por', value: (d) => d.registradoPor, maxWidth: 160 },
+    {
+      key: 'modificada',
+      label: 'Modificada',
+      value: (d) => (d.modificadoEn ? `${formatDate(d.modificadoEn)}${d.modificadoPor ? ` · ${d.modificadoPor}` : ''}` : null),
+      defaultHidden: true,
+      maxWidth: 200,
+    },
     {
       key: 'origen',
       label: 'Origen',
@@ -258,15 +368,20 @@ export function DaesPage() {
       title="DAEs"
       subtitle="Registro de DAE por finca y país de destino. Al coordinar se propone la que esté vigente el día del vuelo."
       actions={
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setNueva(true)}>
-          Registrar DAE
-        </Button>
+        <>
+          <Button component={Link} href="/operacion/daes/correccion" variant="outlined" color="inherit">
+            Corregir en guías
+          </Button>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setNueva(true)}>
+            Registrar DAE
+          </Button>
+        </>
       }
     >
       <DataTable
         id="operacion-daes"
         columns={columnas}
-        rows={filas}
+        rows={daes?.items ?? []}
         getRowId={(d) => String(d.id)}
         loading={isLoading || isValidating}
         error={error}
@@ -274,21 +389,49 @@ export function DaesPage() {
         onRefresh={() => mutate()}
         dense
         emptyMessage={
-          soloVigentes ? 'No hay DAE vigentes con esos filtros. Quita "Solo vigentes" para ver las vencidas.' : 'No hay DAE con esos filtros.'
+          todas ? 'No hay DAE con esos filtros.' : 'No hay DAE activas con esos filtros. Marca "Incluir inactivas y vencidas" para ver las demás.'
         }
+        pagination={{
+          page,
+          hasNextPage: page * POR_PAGINA < (daes?.total ?? 0),
+          onPageChange: setPage,
+          total: daes?.total,
+          pageSize: POR_PAGINA,
+        }}
         actions={[
+          {
+            label: 'Editar',
+            icon: <EditarIcon fontSize="small" />,
+            hidden: (d) => !d.editable || !d.activa,
+            onClick: (d) => setAEditar(d),
+          },
+          { label: 'Historial', icon: <HistorialIcon fontSize="small" />, onClick: (d) => setAHistorial(d) },
+          {
+            label: 'Reactivar',
+            icon: <ReactivarIcon fontSize="small" />,
+            hidden: (d) => !d.editable || d.activa,
+            onClick: (d) => reactivar(d),
+          },
           {
             label: 'Desactivar',
             icon: <QuitarIcon fontSize="small" />,
             color: 'error',
-            hidden: (d) => !d.editable,
+            hidden: (d) => !d.editable || !d.activa,
             onClick: (d) => setAQuitar(d),
           },
         ]}
         filters={
           <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1.5} alignItems="center" sx={{ width: '100%' }}>
             <Box sx={{ width: 280 }}>
-              <OpcionAutocomplete tipo="fincas" label="Finca" value={idFinca} onChange={(id) => setIdFinca(id)} />
+              <OpcionAutocomplete
+                tipo="fincas"
+                label="Finca"
+                value={idFinca}
+                onChange={(id) => {
+                  setIdFinca(id);
+                  setPage(1);
+                }}
+              />
             </Box>
             <TextField
               size="small"
@@ -306,22 +449,40 @@ export function DaesPage() {
                 },
               }}
             />
-            <Tooltip title='Sin esto salen también las que vencieron hace menos de dos meses'>
-              <FormControlLabel
-                control={<Switch size="small" checked={soloVigentes} onChange={(e) => setSoloVigentes(e.target.checked)} />}
-                label="Solo vigentes"
-                slotProps={{ typography: { variant: 'body2' } }}
-              />
-            </Tooltip>
+            <FormControlLabel
+              control={
+                <Switch
+                  size="small"
+                  checked={todas}
+                  onChange={(e) => {
+                    setTodas(e.target.checked);
+                    setPage(1);
+                  }}
+                />
+              }
+              label="Incluir inactivas y vencidas"
+              slotProps={{ typography: { variant: 'body2' } }}
+            />
           </Stack>
         }
       />
-      {filas.length >= TOPE && (
-        <Alert severity="info" sx={{ mt: 1.5 }}>
-          Se muestran las {TOPE} más recientes. Filtra por finca o por número de DAE para ver las demás.
-        </Alert>
-      )}
-      {nueva && <RegistrarDaeDialog onClose={() => setNueva(false)} onGuardada={() => mutate()} />}
+      {nueva && <DaeDialog onClose={() => setNueva(false)} onGuardada={() => mutate()} />}
+      {aEditar && <DaeDialog editar={aEditar} onClose={() => setAEditar(null)} onGuardada={() => mutate()} />}
+      {aHistorial && <HistorialDaeDialog dae={aHistorial} onClose={() => setAHistorial(null)} />}
+      <Dialog open={!!aReactivar} onClose={() => setAReactivar(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Reactivar DAE</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            La DAE <b>{aReactivar?.dae.dae}</b> ya está registrada en {aReactivar?.duplicadaEn}. ¿Reactivarla también en {aReactivar?.dae.finca}?
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAReactivar(null)}>Cancelar</Button>
+          <Button variant="contained" onClick={() => aReactivar && reactivar(aReactivar.dae, true)}>
+            Reactivar de todos modos
+          </Button>
+        </DialogActions>
+      </Dialog>
       <Dialog open={!!aQuitar} onClose={quitando ? undefined : () => setAQuitar(null)} maxWidth="xs" fullWidth>
         <DialogTitle>Desactivar DAE</DialogTitle>
         <DialogContent>

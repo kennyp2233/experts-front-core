@@ -1,15 +1,15 @@
 'use client';
 
+import useSWR from 'swr';
 import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
 import { Print as ImprimirIcon } from '@mui/icons-material';
 import { formatDate, getErrorMessage } from '@/shared/utils';
-import { useEmpresaEmisor, useLiquidacionGuia } from '../../hooks/useCuentas';
+import { useLiquidacionGuia } from '../../hooks/useCuentas';
+import { reportesCobroService } from '../../services/reportes-cobro.service';
 import { CODIGOS_AGENCIA, CONCEPTOS_AEROLINEA } from '../../types/coordinacion';
 import type { EmpresaEmisor, LiquidacionGuia } from '../../types/cuentas';
 import { formatoAwb, nombreCorto, num } from '../../utils/formato';
 import { hoyIso, monto, NOMBRE_CARGO_AEROLINEA, textoCargoAgencia } from '../../utils/cuentas';
-
-const EMPRESA_POR_DEFECTO: EmpresaEmisor = { nombre: 'EXPERTS HANDLING CARGO S.A.', ruc: '' };
 
 // Liquidación al cliente en hoja blanca A4 vertical (reemplaza al Shipment-Invoice del sistema viejo).
 const CSS = `
@@ -26,7 +26,7 @@ const CSS = `
 .liq .titulo .sub { font-style: italic; font-size: 8.5pt; }
 .liq .titulo .num { margin-top: 2mm; font-size: 9pt; }
 .liq .prov { border: 0.4mm solid #b91c1c; color: #b91c1c; font-weight: 700; text-align: center; padding: 1.5mm; margin-bottom: 4mm; }
-.liq .cajas { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; margin-bottom: 5mm; }
+.liq .cajas { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 5mm; margin-bottom: 5mm; }
 .liq .caja { border: 0.3mm solid #000; padding: 2.5mm 3mm; min-width: 0; }
 .liq .caja h2 { font-size: 7.5pt; text-transform: uppercase; letter-spacing: 0.5pt; margin: 0 0 1.5mm; font-style: italic; font-weight: 400; }
 .liq .caja .fuerte { font-weight: 700; font-size: 10.5pt; }
@@ -47,21 +47,22 @@ const CSS = `
   body * { visibility: hidden; }
   .liq-hojas, .liq-hojas * { visibility: visible; }
   .liq-hojas { padding: 0; display: block; }
-  .liq { box-shadow: none; width: auto; min-height: 0; padding: 0; }
+  /* Medio milímetro libre a la derecha: justo al ancho imprimible se pierde el borde. */
+  .liq { box-shadow: none; width: auto; min-height: 0; padding: 0 0.5mm 0 0; }
   .no-imprimir { display: none !important; }
   .liq-raiz { min-height: 0 !important; background: #fff !important; }
 }
 `;
 
-function Documento({ l, empresa }: { l: LiquidacionGuia; empresa: EmpresaEmisor }) {
+function Documento({ l, empresa }: { l: LiquidacionGuia; empresa?: EmpresaEmisor }) {
   const cli = l.clienteFactura;
   const cargosAero = CONCEPTOS_AEROLINEA.filter((k) => (l.cargosAerolinea?.[k] ?? 0) !== 0);
   const cargosAgencia = CODIGOS_AGENCIA.filter((k) => (l.cargosAgencia?.[k] ?? 0) !== 0);
   const emisorLineas = [
-    empresa.ruc ? `RUC ${empresa.ruc}` : null,
-    empresa.direccion,
-    [empresa.ciudad, empresa.pais].filter(Boolean).join(', '),
-    empresa.telefono ? `Tel. ${empresa.telefono}` : null,
+    empresa?.ruc ? `RUC ${empresa.ruc}` : null,
+    empresa?.direccion,
+    [empresa?.ciudad, empresa?.pais].filter(Boolean).join(', '),
+    empresa?.telefono ? `Tel. ${empresa.telefono}` : null,
   ].filter(Boolean);
   const clienteLineas = [
     cli?.ruc ? `RUC ${cli.ruc}` : null,
@@ -74,7 +75,7 @@ function Documento({ l, empresa }: { l: LiquidacionGuia; empresa: EmpresaEmisor 
     <div className="liq">
       <div className="cab">
         <div className="emisor">
-          <div className="nombre">{empresa.nombre}</div>
+          <div className="nombre">{empresa?.nombre}</div>
           {emisorLineas.map((t) => (
             <div key={t as string}>{t}</div>
           ))}
@@ -188,9 +189,14 @@ function Documento({ l, empresa }: { l: LiquidacionGuia; empresa: EmpresaEmisor 
  */
 export function LiquidacionClienteImpresion({ id }: { id: number }) {
   const { liquidacion, error, isLoading } = useLiquidacionGuia(id);
-  // El back puede mandar el emisor en la liquidación; si no, sale de los parámetros de la empresa.
-  const empresaPedida = useEmpresaEmisor(id, !!liquidacion?.empresa);
-  const empresa = liquidacion?.empresa ?? empresaPedida ?? EMPRESA_POR_DEFECTO;
+  // El back manda el emisor en la liquidación; si no viniera, se pide aparte. Siempre sale de los parámetros de la empresa.
+  const { data: empresaPedida, isLoading: cargandoEmpresa } = useSWR(
+    liquidacion && !liquidacion.empresa ? 'operacion/reportes-cobro/empresa' : null,
+    () => reportesCobroService.empresa(),
+    { revalidateOnFocus: false, shouldRetryOnError: false },
+  );
+  const empresa = liquidacion?.empresa ?? empresaPedida;
+  const sinEmpresa = !!liquidacion && !cargandoEmpresa && !empresa?.nombre;
 
   return (
     <Box className="liq-raiz" sx={{ bgcolor: '#e5e7eb', minHeight: '100vh' }}>
@@ -205,7 +211,7 @@ export function LiquidacionClienteImpresion({ id }: { id: number }) {
         <Typography variant="h6" sx={{ flex: 1 }}>
           Liquidación al cliente {liquidacion ? `· guía ${formatoAwb(liquidacion.numeroGuia)}` : ''}
         </Typography>
-        <Button variant="contained" startIcon={<ImprimirIcon />} disabled={!liquidacion} onClick={() => window.print()}>
+        <Button variant="contained" startIcon={<ImprimirIcon />} disabled={!liquidacion || cargandoEmpresa || sinEmpresa} onClick={() => window.print()}>
           Imprimir
         </Button>
         <Button onClick={() => window.close()}>Cerrar</Button>
@@ -213,6 +219,11 @@ export function LiquidacionClienteImpresion({ id }: { id: number }) {
       {error && (
         <Alert severity="error" sx={{ m: 3 }} className="no-imprimir">
           {getErrorMessage(error, 'No se pudo armar la liquidación.')}
+        </Alert>
+      )}
+      {sinEmpresa && (
+        <Alert severity="warning" sx={{ m: 3 }} className="no-imprimir">
+          No se pudieron leer los datos de la empresa: el documento saldría sin el nombre del emisor. Vuelve a cargar la página antes de imprimir.
         </Alert>
       )}
       {isLoading && <CircularProgress sx={{ m: 4 }} />}

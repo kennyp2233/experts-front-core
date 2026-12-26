@@ -3,12 +3,10 @@
 import { createContext, useContext, ReactNode } from 'react';
 import { useUser } from './useUser';
 import { useLogin } from './useLogin';
-import { useRegister } from './useRegister';
 import { useLogout } from './useLogout';
 import { use2FA } from './use2FA';
 import type {
   LoginRequest,
-  RegisterRequest,
   AuthResponse,
   Enable2FAResponse,
 } from '../types/auth.types';
@@ -17,7 +15,7 @@ interface AuthContextType {
   user: ReturnType<typeof useUser>['user'];
   /** True while the very first profile attempt has not settled (no data, no error). */
   isAuthLoading: boolean;
-  /** True while a login/register mutation is in-flight. NOT for gating protected UI. */
+  /** True while a login mutation is in-flight. NOT for gating protected UI. */
   isMutating: boolean;
   /**
    * Back-compat alias: isAuthLoading || isMutating.
@@ -31,8 +29,6 @@ interface AuthContextType {
   requires2FA: boolean;
   tempToken: string | null;
   resetLogin: () => void;
-
-  register: (userData: RegisterRequest) => Promise<void>;
 
   logout: () => Promise<void>;
 
@@ -54,7 +50,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isLoading: loginLoading,
     reset: resetLogin,
   } = useLogin();
-  const { register, isLoading: registerLoading } = useRegister();
   const { logout } = useLogout();
 
   const {
@@ -66,10 +61,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginWrapper = async (credentials: LoginRequest): Promise<AuthResponse> => {
     return login(credentials);
-  };
-
-  const registerWrapper = async (userData: RegisterRequest): Promise<void> => {
-    await register(userData);
   };
 
   const enable2FA = async (): Promise<Enable2FAResponse> => {
@@ -97,7 +88,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const isAuthLoading = !hasSettled;
-  const isMutating = loginLoading || registerLoading;
+  const isMutating = loginLoading;
 
   const value: AuthContextType = {
     user,
@@ -109,7 +100,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     requires2FA,
     tempToken,
     resetLogin,
-    register: registerWrapper,
     logout: logoutWrapper,
     verify2FA,
     enable2FA,

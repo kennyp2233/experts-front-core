@@ -14,6 +14,7 @@ import {
 import { formatDateTime } from '@/shared/utils';
 import type { GuiaHija, LineaGuiaHija } from '../../types/coordinacion';
 import { nombreCorto, num, plural } from '../../utils/formato';
+import { variasMarcas } from './GuiasHijasTabla';
 
 const nums = { fontVariantNumeric: 'tabular-nums' } as const;
 
@@ -46,9 +47,11 @@ function Usuario({ l }: { l: LineaGuiaHija }) {
  * línea, ordenadas por finca y fecha de registro, con las columnas en el mismo
  * orden (Plantación · Producto · FULLs · PCS · Kgs · DAE · Fecha · Guía Hija ·
  * Factura · VALOR · Stems · Observaciones · Usuario). Una línea en 0 con nota es
- * una novedad ("no llegó 1.5", "va a KAM").
+ * una novedad ("no llegó 1.5", "va a KAM"). Con más de una marca en la guía, la
+ * marca de cada línea va en una columna al final.
  */
 export function DetalleCoordinadoTabla({ guias }: { guias: GuiaHija[] }) {
+  const conMarca = variasMarcas(guias);
   const filas: Fila[] = guias
     .flatMap((g) => g.lineas.map((l) => ({ ...l, guia: g })))
     .sort(
@@ -102,6 +105,7 @@ export function DetalleCoordinadoTabla({ guias }: { guias: GuiaHija[] }) {
             <TableCell align="right">Tallos</TableCell>
             <TableCell sx={{ minWidth: 170 }}>Nota</TableCell>
             <TableCell>Usuario</TableCell>
+            {conMarca && <TableCell>Marca</TableCell>}
           </TableRow>
         </TableHead>
         <TableBody>
@@ -137,6 +141,7 @@ export function DetalleCoordinadoTabla({ guias }: { guias: GuiaHija[] }) {
                 <TableCell>
                   <Usuario l={l} />
                 </TableCell>
+                {conMarca && <TableCell>{l.guia.consignatario?.nombre ?? '—'}</TableCell>}
               </TableRow>
             );
           })}
@@ -150,7 +155,7 @@ export function DetalleCoordinadoTabla({ guias }: { guias: GuiaHija[] }) {
             <TableCell colSpan={4} />
             <TableCell align="right" sx={nums}>{num(tot.valor)}</TableCell>
             <TableCell align="right" sx={nums}>{num(tot.tallos, 0)}</TableCell>
-            <TableCell colSpan={2} />
+            <TableCell colSpan={conMarca ? 3 : 2} />
           </TableRow>
         </TableBody>
       </Table>

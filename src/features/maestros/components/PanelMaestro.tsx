@@ -161,7 +161,7 @@ export function PanelMaestro({ entidad, id, nuevo, onCerrar, onCreado, onGuardad
         {!error && !listo && <Skeleton variant="rounded" height={360} />}
         {listo && !enFormulario && edicion && !edicion.editable && (
           <Alert severity="info" sx={{ mb: 2 }}>
-            Viene del sistema viejo: mientras se use, se cambia allá y el cambio llega aquí solo.
+            Se edita en el sistema viejo hasta el corte: viene de allá y el cambio llega aquí solo.
           </Alert>
         )}
         {listo && nuevo && formulario.modo === 'sombra' && (

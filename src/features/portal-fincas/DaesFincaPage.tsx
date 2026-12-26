@@ -27,6 +27,7 @@ import { DeleteOutline as QuitarIcon } from '@mui/icons-material';
 import { useToast } from '@/shared/providers';
 import { formatDate, getErrorMessage, toIsoDate } from '@/shared/utils';
 import { formatearDae } from '@/features/operacion/components/coordinar/formulario';
+import { duplicadaEnOtraFinca } from '@/features/operacion/services/daes.service';
 import { type DaeRegistrada, portalService, useDaesFinca, usePerfilFinca } from './portal';
 
 const PATRON_DAE = /^\d{3}-\d{4}-\d{2}-\d{8}$/;
@@ -49,6 +50,8 @@ export function DaesFincaPage() {
   const [form, setForm] = useState(() => ({ idFinca: '' as number | '', pais: '', dae: '', ...mesActual() }));
   const [intentado, setIntentado] = useState(false);
   const [trabajando, setTrabajando] = useState(false);
+  /** La DAE ya está registrada en otra finca: se guarda igual solo si se confirma. */
+  const [repetida, setRepetida] = useState(false);
   const [quitando, setQuitando] = useState<DaeRegistrada | null>(null);
 
   const idFinca = form.idFinca === '' && perfil?.fincas.length === 1 ? perfil.fincas[0].id : form.idFinca;
@@ -59,17 +62,23 @@ export function DaesFincaPage() {
 
   const registrar = async (e: React.FormEvent) => {
     e.preventDefault();
+    await guardar(false);
+  };
+
+  const guardar = async (confirmarDuplicada: boolean) => {
     setIntentado(true);
     if (idFinca === '' || !pais || !PATRON_DAE.test(form.dae) || !form.desde || !form.hasta) return;
     setTrabajando(true);
     try {
-      await portalService.registrarDae({ idFinca, pais, desde: form.desde, hasta: form.hasta, dae: form.dae });
+      await portalService.registrarDae({ idFinca, pais, desde: form.desde, hasta: form.hasta, dae: form.dae, ...(confirmarDuplicada ? { confirmarDuplicada } : {}) });
       toast.success('DAE registrada.');
+      setRepetida(false);
       setForm((f) => ({ ...f, dae: '' }));
       setIntentado(false);
       mutate();
     } catch (err) {
-      toast.error(getErrorMessage(err, 'No se pudo registrar.'));
+      if (!confirmarDuplicada && duplicadaEnOtraFinca(err)) setRepetida(true);
+      else toast.error(getErrorMessage(err, 'No se pudo registrar.'));
     } finally {
       setTrabajando(false);
     }
@@ -228,6 +237,26 @@ export function DaesFincaPage() {
       )}
       {lista('Vigentes', vigentes)}
       {lista('Anteriores', otras)}
+
+      <Dialog open={repetida} onClose={() => setRepetida(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>Esa DAE ya está registrada</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+            {form.dae}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            Ya hay una DAE con esos 8 últimos dígitos en el registro. Revisa el número; si es correcto, regístrala igual.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRepetida(false)} disabled={trabajando}>
+            Revisar
+          </Button>
+          <Button variant="contained" onClick={() => guardar(true)} disabled={trabajando}>
+            Registrar igual
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog open={quitando !== null} onClose={() => setQuitando(null)} maxWidth="xs" fullWidth>
         <DialogTitle>¿Quitar esta DAE?</DialogTitle>

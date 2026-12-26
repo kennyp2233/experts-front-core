@@ -11,7 +11,6 @@ import type {
   VueloCard,
 } from '../types/coordinar';
 import type {
-  DeleteCoordinacionResult,
   UpdateCoordinacionDto,
   UpdateCoordinacionResult,
   UpdateFormSpec,
@@ -216,34 +215,4 @@ export const useUpdateSubmit = () => {
   };
 
   return { submit, submitting, result, error, reset };
-};
-
-export const useDeleteSubmit = () => {
-  const [deleting, setDeleting] = useState(false);
-  const [result, setResult] = useState<DeleteCoordinacionResult | null>(null);
-  const [error, setError] = useState<Error | null>(null);
-
-  const remove = async (
-    detalleId: number,
-  ): Promise<DeleteCoordinacionResult> => {
-    setDeleting(true);
-    setError(null);
-    try {
-      const r = await ebfCoordinarService.delete(detalleId);
-      setResult(r);
-      return r;
-    } catch (err) {
-      setError(err as Error);
-      throw err;
-    } finally {
-      setDeleting(false);
-    }
-  };
-
-  const reset = () => {
-    setResult(null);
-    setError(null);
-  };
-
-  return { remove, deleting, result, error, reset };
 };

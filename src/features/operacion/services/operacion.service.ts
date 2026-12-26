@@ -1,6 +1,9 @@
+import { isAxiosError } from 'axios';
 import api from '@/shared/services/api';
 import type {
   ArchivoFlowerCargo,
+  AvisoDaeNoVigente,
+  CortarCoordinacionDto,
   CoordinacionAnulada,
   CoordinacionArmada,
   CoordinacionDetalle,
@@ -8,8 +11,10 @@ import type {
   GuardarCoordinacionDto,
   Opcion,
   ParametrosCoordinacion,
+  RepartirFincaDto,
   SugerenciaConsignatario,
   TipoOpcion,
+  TransferirLineasDto,
   CoordinacionFiltros,
   CoordinacionPagina,
   GuiasMadreFiltros,
@@ -27,6 +32,54 @@ import type {
 /** Quita los filtros vacíos para no mandar `?q=&estado=`. */
 const params = (f: object) =>
   Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+
+/** Vuelo y manifiesto que ya tiene otra guía del mismo día (para copiarlos). */
+export interface JuegoVuelo {
+  vuelo: string | null;
+  salida: string | null;
+  llegada: string | null;
+  numeroManifiesto: string | null;
+  tipo: string | null;
+  /** Guía de la que sale. */
+  deGuia: string | null;
+}
+
+/** Una anotación de la bitácora: cortes, reaperturas, correcciones, transferencias y repartos. */
+export interface AnotacionBitacora {
+  id: number;
+  accion: string;
+  detalle: Record<string, unknown> | null;
+  usuario: string | null;
+  creadoEn: string;
+}
+
+/**
+ * Lo que un servidor anterior todavía no ofrece da null y la pantalla lo oculta: 404, o 400 si la
+ * ruta cae en la del detalle (`/:id` con un texto que no es un número).
+ */
+async function siExiste<T>(pedido: Promise<{ data: T }>): Promise<T | null> {
+  try {
+    return (await pedido).data;
+  } catch (e) {
+    if (isAxiosError(e) && (e.response?.status === 404 || e.response?.status === 400)) return null;
+    throw e;
+  }
+}
+
+/**
+ * Las DAE no vigentes por las que el servidor pidió confirmar (409); null si el error es otro. La lista
+ * puede venir vacía si solo llegó el mensaje.
+ */
+export function avisosParaConfirmar(e: unknown): AvisoDaeNoVigente[] | null {
+  if (!isAxiosError(e) || e.response?.status !== 409) return null;
+  const d = e.response.data as { avisos?: unknown; errores?: unknown; message?: unknown } | undefined;
+  const lista = [d?.avisos, d?.errores, (d?.errores as { avisos?: unknown } | undefined)?.avisos].find(Array.isArray) as
+    | AvisoDaeNoVigente[]
+    | undefined;
+  const avisos = (lista ?? []).filter((a) => a?.tipo === 'DAE_NO_VIGENTE');
+  if (avisos.length) return avisos;
+  return typeof d?.message === 'string' && /DAE/.test(d.message) && /vigen/i.test(d.message) ? [] : null;
+}
 
 export const operacionService = {
   listarCoordinaciones: async (filtros: CoordinacionFiltros): Promise<CoordinacionPagina> =>
@@ -111,11 +164,12 @@ export const operacionService = {
   actualizarCoordinacion: async (id: number, dto: GuardarCoordinacionDto): Promise<{ id: number }> =>
     (await api.put(`/operacion/coordinaciones/${id}`, dto)).data,
 
-  cortarCoordinacion: async (id: number): Promise<{ id: number; estado: 'CORTADO' }> =>
-    (await api.post(`/operacion/coordinaciones/${id}/corte`)).data,
+  /** Con DAE no vigentes responde 409 (ver `avisosParaConfirmar`) hasta que se manda `confirmarAvisos`. */
+  cortarCoordinacion: async (id: number, dto: CortarCoordinacionDto = {}): Promise<{ id: number; estado: 'CORTADO' }> =>
+    (await api.post(`/operacion/coordinaciones/${id}/corte`, dto)).data,
 
-  /** Deshace el corte: la guía vuelve a quedar abierta (no borra nada). */
-  reabrirCoordinacion: async (id: number, motivo?: string): Promise<{ id: number; estado: 'BORRADOR' }> =>
+  /** Deshace el corte: la guía vuelve a quedar abierta (no borra nada). El motivo queda en el historial. */
+  reabrirCoordinacion: async (id: number, motivo: string): Promise<{ id: number; estado: 'BORRADOR' }> =>
     (await api.delete(`/operacion/coordinaciones/${id}/corte`, { params: params({ motivo }) })).data,
 
   anularCoordinacion: async (id: number, motivo?: string): Promise<{ id: number; anulada: true }> =>
@@ -124,17 +178,35 @@ export const operacionService = {
   coordinacionesAnuladas: async (desde?: string, hasta?: string): Promise<CoordinacionAnulada[]> =>
     (await api.get('/operacion/coordinaciones/anuladas', { params: params({ desde, hasta }) })).data,
 
-  /** Factura / nota de las líneas y nota de la guía (también después del corte). */
+  /** Factura / nota de las líneas, nota de la guía, vuelo y manifiesto (también después del corte). */
   corregirCoordinacion: async (id: number, dto: CorregirCoordinacionDto): Promise<{ id: number }> =>
     (await api.patch(`/operacion/coordinaciones/${id}`, dto)).data,
 
-  /** Pasa líneas a otra coordinación abierta (las dos se recalculan). */
-  transferirLineas: async (id: number, idDestino: number, idsLinea: number[]) =>
-    (await api.post(`/operacion/coordinaciones/${id}/transferir`, { idDestino, idsLinea })).data as {
+  /** Pasa líneas, enteras o en parte, a otra coordinación abierta (las dos se recalculan). */
+  transferirLineas: async (id: number, dto: TransferirLineasDto) =>
+    (await api.post(`/operacion/coordinaciones/${id}/transferir`, dto)).data as {
       idOrigen: number;
       idDestino: number;
       lineas: number;
     },
+
+  /** Una finca y un producto repartidos entre varias guías abiertas: o se graban todas o ninguna. */
+  repartirFinca: async (
+    dto: RepartirFincaDto,
+  ): Promise<{ guias: Array<{ idCoordinacion: number; numeroGuia: string | null; avisos?: AvisoDaeNoVigente[] }> }> =>
+    (await api.post('/operacion/coordinaciones/repartir', dto)).data,
+
+  /** Vuelo y manifiesto de las otras guías del día (sin la guía `excluir`); null si el servidor todavía no lo ofrece. */
+  vuelosDelDia: async (fecha: string, idAerolinea?: number | null, excluir?: number): Promise<JuegoVuelo[] | null> =>
+    siExiste(api.get('/operacion/coordinaciones/vuelos-del-dia', { params: params({ fecha, idAerolinea, excluir }) })),
+
+  /** Productos de la finca, los más usados primero; null si el servidor todavía no lo ofrece. */
+  productosFinca: async (idFinca: number): Promise<number[] | null> =>
+    siExiste(api.get('/operacion/coordinaciones/productos-finca', { params: { idFinca } })),
+
+  /** Historial de la coordinación; null si el servidor todavía no lo ofrece. */
+  bitacora: async (id: number): Promise<AnotacionBitacora[] | null> =>
+    siExiste(api.get(`/operacion/coordinaciones/${id}/bitacora`)),
 
   archivoFlowerCargo: async (id: number): Promise<ArchivoFlowerCargo> =>
     (await api.get(`/operacion/coordinaciones/${id}/flowercargo`)).data,

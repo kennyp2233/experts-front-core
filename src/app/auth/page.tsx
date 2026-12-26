@@ -6,8 +6,6 @@ import {
   Container,
   Typography,
   Box,
-  Tab,
-  Tabs,
   CircularProgress,
   Grid,
   Paper,
@@ -17,7 +15,6 @@ import {
 } from '@mui/material';
 import { inicioSegunRol, useAuth } from '../../features/auth';
 import LoginForm from '../../features/auth/components/LoginForm';
-import RegisterForm from '../../features/auth/components/RegisterForm';
 import LogisticsGlobe from '../../features/auth/components/LogisticsGlobe';
 import AuthMascot from '../../features/auth/components/AuthMascot';
 
@@ -44,7 +41,6 @@ const StaticText = ({ text, color }: { text: string; color?: string }) => {
 export default function AuthPage() {
   const router = useRouter();
   const { isAuthenticated, isLoading, user } = useAuth();
-  const [tabValue, setTabValue] = useState(0);
   const [isPasswordFocused, setIsPasswordFocused] = useState(false);
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
@@ -193,37 +189,8 @@ export default function AuthPage() {
               }
             }}
           >
-            <Tabs
-              value={tabValue}
-              onChange={(_, newValue) => setTabValue(newValue)}
-              variant="fullWidth"
-              sx={{
-                mb: 4,
-                borderBottom: 1,
-                borderColor: 'divider',
-                '& .MuiTab-root': {
-                  textTransform: 'none',
-                  fontSize: '1rem',
-                  fontWeight: 500,
-                  color: 'text.secondary',
-                  '&.Mui-selected': {
-                    color: theme.palette.primary.main,
-                  }
-                },
-                '& .MuiTabs-indicator': {
-                  backgroundColor: theme.palette.primary.main,
-                  height: 3,
-                  boxShadow: `0 0 10px ${theme.palette.primary.main} `
-                }
-              }}
-            >
-              <Tab label="Iniciar Sesión" />
-              <Tab label="Registrarse" />
-            </Tabs>
-
             <Box sx={{ mt: 2 }}>
-              {tabValue === 0 && <LoginForm onPasswordFocus={setIsPasswordFocused} />}
-              {tabValue === 1 && <RegisterForm onPasswordFocus={setIsPasswordFocused} />}
+              <LoginForm onPasswordFocus={setIsPasswordFocused} />
             </Box>
           </Paper>
 

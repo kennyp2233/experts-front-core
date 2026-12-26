@@ -25,7 +25,8 @@ import {
   useEditForm,
   useUpdateSubmit,
 } from '../hooks/useCoordinar';
-import { ebfCoordinarService } from '../services/ebf-coordinar.service';
+import { ebfCoordinarService, type ConfirmacionEbf } from '../services/ebf-coordinar.service';
+import { ConfirmacionEscrituraEbf, motivoValido } from './DeleteCoordinacionDialog';
 import type { ProductoOption, SelectOption } from '../types/coordinar';
 import type { UpdateCoordinacionDto } from '../types/coordinar-update';
 
@@ -67,6 +68,7 @@ export function EditCoordinacionDialog({
   const [bxs, setBxs] = useState<number | null>(null);
   const [pcs, setPcs] = useState<number | null>(null);
   const [calculating, setCalculating] = useState(false);
+  const [motivo, setMotivo] = useState('');
 
   const producto: ProductoOption | null = useMemo(() => {
     if (!spec || productoId == null) return null;
@@ -86,6 +88,7 @@ export function EditCoordinacionDialog({
     });
     setBxs(spec.currentValues.bxsCoo);
     setPcs(spec.currentValues.pcsCoo);
+    setMotivo('');
     reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spec]);
@@ -128,11 +131,14 @@ export function EditCoordinacionDialog({
     !producto.errorMessage &&
     detalleId != null &&
     !submitting &&
+    motivoValido(motivo) &&
     (!producto.isCompoundProduct || compoundProductos.length >= 2);
 
   const onSubmit = async () => {
     if (!canSubmit || !producto || !detalleId) return;
-    const dto: UpdateCoordinacionDto = {
+    const dto: UpdateCoordinacionDto & ConfirmacionEbf = {
+      confirmado: true,
+      motivo: motivo.trim(),
       productoId: spec?.productoLocked ? undefined : productoId!,
       hbCoo: numeric.hbCoo,
       qbCoo: numeric.qbCoo,
@@ -308,6 +314,8 @@ export function EditCoordinacionDialog({
                 />
               </Grid>
             </Grid>
+
+            <ConfirmacionEscrituraEbf motivo={motivo} onChange={setMotivo} />
 
             {/* Resultado */}
             {result && (

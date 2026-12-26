@@ -48,7 +48,8 @@ const CSS = `
 @media print {
   .ph-fondo { background: #fff; }
   .no-imprimir { display: none !important; }
-  .ph-hoja { margin: 0; padding: 0; width: auto !important; min-height: 0 !important; }
+  /* Medio milímetro libre a la derecha: justo al ancho imprimible se pierde el borde. */
+  .ph-hoja { margin: 0; padding: 0 0.5mm 0 0; width: auto !important; min-height: 0 !important; }
 }
 `;
 

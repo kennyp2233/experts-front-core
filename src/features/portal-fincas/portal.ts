@@ -31,6 +31,8 @@ export interface LineaFinca {
   id: number;
   idFinca: number;
   finca: string | null;
+  /** Marca de la línea (un back anterior no la manda). */
+  idConsignatario?: number | null;
   idProducto: number | null;
   producto: string | null;
   fulls: number | null;
@@ -52,6 +54,8 @@ export interface GuiaFinca {
   guia: string | null;
   fechaVuelo: string;
   marca: string | null;
+  /** Todas las de la guía, la principal primero (un back anterior no las manda). */
+  marcas?: Array<{ id: number; nombre: string; principal: boolean }>;
   aerolinea: string | null;
   destino: { codigo: string | null; nombre: string } | null;
   destinoFinal: { codigo: string | null; nombre: string } | null;
@@ -74,6 +78,8 @@ export interface GuiaFinca {
 export interface CargaFinca {
   idFinca: number;
   idProducto: number;
+  /** Solo si la guía tiene más de una marca; sin ella, la que tenía la línea o la de la guía. */
+  idConsignatario?: number;
   fulls: number;
   cantidadCajas: number;
   idTipoCaja?: number;
@@ -108,7 +114,7 @@ export const portalService = {
     (await api.delete(`/portal-fincas/guias/${id}/lineas/${idLinea}`)).data,
   daes: async (): Promise<DaeRegistrada[]> => (await api.get('/portal-fincas/daes')).data,
   paises: async (): Promise<Array<{ codigo: string; nombre: string }>> => (await api.get('/portal-fincas/paises')).data,
-  registrarDae: async (d: { idFinca: number; pais: string; desde: string; hasta: string; dae: string }) =>
+  registrarDae: async (d: { idFinca: number; pais: string; desde: string; hasta: string; dae: string; confirmarDuplicada?: boolean }) =>
     (await api.post('/portal-fincas/daes', d)).data,
   quitarDae: async (id: number) => (await api.delete(`/portal-fincas/daes/${id}`)).data,
 };

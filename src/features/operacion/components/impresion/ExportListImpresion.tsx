@@ -49,12 +49,14 @@ const CSS = `
 .el thead { display: table-header-group; }
 .el tr { break-inside: avoid; page-break-inside: avoid; }
 .el th, .el td { border: 0.2mm solid #000; padding: 0.7mm 1mm; vertical-align: top; text-align: left; }
+.el th, .el th.n { text-align: center; vertical-align: middle; }
 .el th { font-size: 6.5pt; background: #e5e7eb; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .el td { text-transform: uppercase; }
 .el .n { text-align: right; white-space: nowrap; }
 .el .nw { white-space: nowrap; }
 .el .total td { font-weight: 700; }
-@media print { .el { box-shadow: none; width: auto; padding: 0; } }
+/* Medio milímetro libre a la derecha: una tabla del ancho exacto de la hoja puede perder ese borde. */
+@media print { .el { box-shadow: none; width: auto; padding: 0 0.5mm 0 0; } }
 `;
 
 /**

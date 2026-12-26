@@ -12,9 +12,11 @@ import {
     Assignment as RequestIcon
 } from '@mui/icons-material';
 import useSWR from 'swr';
-import { fitoCatalogService } from '../services/fito.service';
-import { FitoGuide, FitoXmlConfig, PuertoEcuador, PuertoInternacional, USOS_PREVISTOS } from '../types/fito.types';
-import { ConfigGroupKey, PUERTO_DESTINO_LABEL, puertoLabel, usoPrevistoLabel } from '../utils/fito.utils';
+import { fitoCatalogService, fitoService } from '../services/fito.service';
+import { FitoDestino, FitoGuide, FitoXmlConfig, PuertoEcuador, PuertoInternacional, USOS_PREVISTOS } from '../types/fito.types';
+import {
+    ConfigGroupKey, PropuestaLeyenda, proponerLeyenda, PUERTO_DESTINO_LABEL, puertoLabel, SIN_PROPUESTA, usoPrevistoLabel
+} from '../utils/fito.utils';
 import { formatDate } from '../../../shared/utils/format';
 import { SummaryItem } from './SummaryItem';
 
@@ -133,6 +135,37 @@ const DestinoAutocomplete: React.FC<DestinoAutocompleteProps> = ({ value, sugges
     );
 };
 
+// ─── Leyenda del destino ─────────────────────────────────────────────────────
+
+// Fuera del componente: el paso se desmonta al avanzar o cerrar el asistente.
+let propuestaLeyenda: PropuestaLeyenda = SIN_PROPUESTA;
+
+/**
+ * Propone la leyenda FITO del destino de la guía en «Información adicional» y la
+ * devuelve ('' si el destino no tiene o mientras se carga). Se lee siempre de la
+ * fuente del sistema (Postgres), aunque la guía venga de Access.
+ */
+function useLeyendaDestino(madre: FitoGuide, actual: string, onChange: (patch: Partial<FitoXmlConfig>) => void) {
+    const codigo = madre.docFITODestino || madre.docDestino;
+    const { data, error } = useSWR(codigo ? ['fito/leyenda-destino', codigo] : null, async () => {
+        const destino = (await fitoService.getDestino('sistema', codigo!)) as (FitoDestino & { leyendaFito?: string }) | null;
+        return destino?.leyendaFito ?? '';
+    });
+    // Con error no se deja puesta la propuesta de otra guía.
+    const leyenda = codigo && !error ? data : '';
+
+    useEffect(() => {
+        if (leyenda === undefined) return;
+        const { valor, propuesta } = proponerLeyenda(propuestaLeyenda, madre.docNumero, actual, leyenda);
+        propuestaLeyenda = propuesta;
+        if (valor !== actual) onChange({ informacionAdicional: valor });
+        // `onChange` cambia en cada render; solo importa la guía, su leyenda y el texto.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [madre.docNumero, leyenda, actual]);
+
+    return leyenda ?? '';
+}
+
 // ─── Paso 1 ──────────────────────────────────────────────────────────────────
 
 interface FitoConfigStepProps {
@@ -158,6 +191,7 @@ export const FitoConfigStep: React.FC<FitoConfigStepProps> = ({
     const rutaMissing = resolvingDestino ? missing.ruta.filter(f => f !== PUERTO_DESTINO_LABEL) : missing.ruta;
     const puertosEcOptions = puertosEc ?? [];
     const origenNombre = puertosEcOptions.find(p => p.codigoPuerto === config.codigoPuertoEc)?.nombrePuerto;
+    const leyenda = useLeyendaDestino(madre, config.informacionAdicional ?? '', onChange);
 
     return (
         <Stack spacing={2} sx={{ pt: 0.5 }}>
@@ -324,12 +358,25 @@ export const FitoConfigStep: React.FC<FitoConfigStepProps> = ({
                 <TextField
                     label="Información adicional (opcional)"
                     value={config.informacionAdicional || ''}
-                    onChange={(e) => onChange({ informacionAdicional: e.target.value })}
+                    onChange={(e) => {
+                        propuestaLeyenda = { ...propuestaLeyenda, docNumero: madre.docNumero, tocado: true };
+                        onChange({ informacionAdicional: e.target.value });
+                    }}
                     size="small"
                     fullWidth
                     multiline
                     minRows={2}
+                    helperText={leyenda && leyenda === config.informacionAdicional ? 'Leyenda del destino de la guía.' : undefined}
                 />
+                {leyenda && leyenda !== config.informacionAdicional && (
+                    <Button
+                        size="small"
+                        onClick={() => onChange({ informacionAdicional: leyenda })}
+                        sx={{ alignSelf: 'flex-start', color: 'text.secondary' }}
+                    >
+                        Usar la leyenda del destino
+                    </Button>
+                )}
             </ConfigGroup>
         </Stack>
     );

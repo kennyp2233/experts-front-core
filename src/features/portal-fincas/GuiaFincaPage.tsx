@@ -57,21 +57,27 @@ const daeElegida = (f: FincaGuia | undefined, actual?: string | null) => {
 };
 
 // La finca carga solo lo físico: factura, valor y tallos normalmente no los sube (tallos y valor
-// los calcula el sistema; la factura la pone la oficina en "Facturas y notas").
+// los calcula el sistema; la factura la pone la oficina en "Facturas, notas y vuelo").
 interface Form {
   idFinca: number | '';
   idProducto: number | '';
+  /** Marca de la carga; solo se elige si la guía tiene más de una. */
+  idConsignatario?: number;
   /** Cajas por id de tipo de caja. */
   cajas: Record<number, string>;
   kg: string;
   dae: string;
 }
 
+const variasMarcas = (g: GuiaFinca) => (g.marcas?.length ?? 0) > 1;
+const marcaPrincipal = (g: GuiaFinca) => (g.marcas?.find((m) => m.principal) ?? g.marcas?.[0])?.id;
+
 const vacio = (g: GuiaFinca): Form => {
   const f = g.fincas.length === 1 ? g.fincas[0] : undefined;
   return {
     idFinca: f?.id ?? '',
     idProducto: f?.productos.length === 1 ? f.productos[0].id : '',
+    idConsignatario: marcaPrincipal(g),
     cajas: {},
     kg: '',
     dae: daeElegida(f),
@@ -116,6 +122,7 @@ function repartir(fulls: number, cajas: number, idTipoCaja: number | null, tipos
 const desdeLinea = (l: LineaFinca, tipos: TipoCaja[], g: GuiaFinca): Form => ({
   idFinca: l.idFinca,
   idProducto: l.idProducto ?? '',
+  idConsignatario: l.idConsignatario ?? marcaPrincipal(g),
   cajas: repartir(l.fulls ?? 0, l.cantidadCajas, l.idTipoCaja, tipos),
   kg: l.pesoKg !== null ? String(l.pesoKg) : '',
   dae: daeElegida(
@@ -128,12 +135,15 @@ const desdeLinea = (l: LineaFinca, tipos: TipoCaja[], g: GuiaFinca): Form => ({
 function Linea({
   l,
   varias,
+  marca,
   enCorreccion,
   onCorregir,
   onBorrar,
 }: {
   l: LineaFinca;
   varias: boolean;
+  /** Marca de la línea, si la guía tiene más de una. */
+  marca?: string;
   enCorreccion: boolean;
   onCorregir: () => void;
   onBorrar: () => void;
@@ -150,6 +160,7 @@ function Linea({
           </Typography>
           <Typography variant="caption" color="text.secondary" component="div" sx={{ fontVariantNumeric: 'tabular-nums' }}>
             DAE {l.dae ?? '—'} · guía hija {l.guiaHija}
+            {marca && ` · marca ${marca}`}
           </Typography>
           {l.nota && (
             <Alert severity="warning" icon={false} sx={{ mt: 1, py: 0 }}>
@@ -258,6 +269,7 @@ export function GuiaFincaPage({ id }: { id: number }) {
     const carga: CargaFinca = {
       idFinca: form.idFinca as number,
       idProducto: form.idProducto as number,
+      idConsignatario: variasMarcas(g) ? form.idConsignatario : undefined,
       fulls,
       cantidadCajas: cajas,
       idTipoCaja,
@@ -274,7 +286,7 @@ export function GuiaFincaPage({ id }: { id: number }) {
       toast.success(editando ? 'Carga corregida.' : 'Carga registrada.');
       setEditando(null);
       setIntentado(false);
-      setForm({ ...vacio(nueva), idFinca: form.idFinca, idProducto: form.idProducto, dae: form.dae });
+      setForm({ ...vacio(nueva), idFinca: form.idFinca, idProducto: form.idProducto, idConsignatario: form.idConsignatario, dae: form.dae });
     } catch (err) {
       toast.error(getErrorMessage(err, 'No se pudo grabar.'));
       // La oficina cortó la guía mientras se cargaba: se muestra que ya no está abierta.
@@ -463,6 +475,25 @@ export function GuiaFincaPage({ id }: { id: number }) {
               </TextField>
             )}
           </Grid>
+          {variasMarcas(g) && (
+            <Grid size={{ xs: 12 }}>
+              <TextField
+                select
+                fullWidth
+                required
+                label="Marca"
+                value={form.idConsignatario ?? ''}
+                helperText="Esta guía lleva más de una marca: elige para cuál es esta carga."
+                onChange={(e) => cambiar({ idConsignatario: Number(e.target.value) })}
+              >
+                {g.marcas!.map((m) => (
+                  <MenuItem key={m.id} value={m.id}>
+                    {m.nombre}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Grid>
+          )}
         </Grid>
         {intentado && hayFaltantes && (
           <Alert severity="error" sx={{ mt: 2 }}>
@@ -511,6 +542,7 @@ export function GuiaFincaPage({ id }: { id: number }) {
                 key={l.id}
                 l={l}
                 varias={g.fincas.length > 1}
+                marca={variasMarcas(g) ? g.marcas!.find((m) => m.id === l.idConsignatario)?.nombre : undefined}
                 enCorreccion={editando === l.id}
                 onCorregir={() => {
                   setEditando(l.id);

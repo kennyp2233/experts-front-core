@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
@@ -25,10 +26,11 @@ import { useToast } from '@/shared/providers';
 import { formatDate, getErrorMessage } from '@/shared/utils';
 import { useCoordinacion } from '../../hooks/useCoordinaciones';
 import { operacionService } from '../../services/operacion.service';
-import type { Opcion, ParametrosCoordinacion, ValoresLiquidacion } from '../../types/coordinacion';
+import type { AvisoDaeNoVigente, Opcion, ParametrosCoordinacion, ValoresLiquidacion } from '../../types/coordinacion';
 import { CONCEPTOS_AEROLINEA } from '../../types/coordinacion';
 import { formatoAwb, num, plural, usd } from '../../utils/formato';
 import { AvisosCoordinacion } from './AvisosCoordinacion';
+import { AvisosDaeDialog } from './AvisosDaeDialog';
 import { AvisoEbfPendiente } from '../ebf/AvisoEbfPendiente';
 import { vaConEbf } from '../ebf/estadoEbf';
 import { CabeceraCoordinacion } from './CabeceraCoordinacion';
@@ -40,16 +42,21 @@ import {
   FormCoordinar,
   formVacio,
   ID_CAMPO,
+  lineaCompleta,
   LineaForm,
+  lineasDelPedido,
   LiquidacionForm,
   lineaVacia,
   numero,
   prefijoDae,
   recalcularLinea,
   texto,
+  tieneVariasMarcas,
 } from './formulario';
 import { LineasEditor } from './LineasEditor';
 import { LiquidacionEditor } from './LiquidacionEditor';
+import { RepartirFincaDialog } from './RepartirFincaDialog';
+import { enterAvanza, useAtajos } from './teclado';
 
 /** Campos que trae "Recalcular" (el peso cobrable no: lo da la aerolínea al pesar). */
 const CAMPOS_AEROLINEA = new Set<string>(['tarifa', 'iva', 'cargoPca', ...CONCEPTOS_AEROLINEA]);
@@ -86,7 +93,7 @@ function Monto({ label, valor, color }: { label: string; valor: string; color?: 
 export function CoordinarPage({ id }: { id?: number }) {
   const router = useRouter();
   const toast = useToast();
-  const { coordinacion, error: errorCarga } = useCoordinacion(id ?? null);
+  const { coordinacion, error: errorCarga, mutate: recargar } = useCoordinacion(id ?? null);
   const [form, setForm] = useState<FormCoordinar | null>(id ? null : formVacio());
   const [nombresFinca, setNombresFinca] = useState<Record<number, string>>({});
   const [guardando, setGuardando] = useState(false);
@@ -96,10 +103,17 @@ export function CoordinarPage({ id }: { id?: number }) {
   /** Adónde quería ir cuando se le preguntó si sale sin grabar. */
   const [salida, setSalida] = useState<string | null>(null);
 
+  /** Se pidió ver la columna "Marca" aunque todavía haya una sola. */
+  const [verMarcas, setVerMarcas] = useState(false);
+  const [repartiendo, setRepartiendo] = useState(false);
+  /** Cambió la fecha de vuelo: al llegar el cálculo se revisan las DAE; con alguna no vigente, se pregunta. */
+  const [revisionDae, setRevisionDae] = useState<'pendiente' | 'abierta' | null>(null);
+
   // Al modificar: cargar la coordinación en el formulario una sola vez.
   useEffect(() => {
     if (id && coordinacion && !form) {
       setForm(desdeDetalle(coordinacion));
+      setVerMarcas(new Set(coordinacion.marcas.map((m) => m.consignatario?.id)).size > 1);
       setNombresFinca(
         Object.fromEntries(
           coordinacion.guias.filter((g) => g.finca).map((g) => [g.finca!.id, g.finca!.alias || g.finca!.nombre]),
@@ -118,22 +132,69 @@ export function CoordinarPage({ id }: { id?: number }) {
   // Cálculo en el servidor, 500 ms después del último cambio.
   const dto = useMemo(() => (form ? aDto(form) : null), [form]);
   const dtoJson = dto ? JSON.stringify(dto) : null;
+  // Las filas del pedido, en su orden: los avisos del servidor vienen con esa posición.
+  const filasPedido = form && dto ? lineasDelPedido(form).map((l) => l.key).join(',') : '';
   const [simKey, setSimKey] = useState<string | null>(null);
+  const [simFilas, setSimFilas] = useState('');
   useEffect(() => {
-    const t = setTimeout(() => setSimKey(dtoJson), 500);
+    const t = setTimeout(() => {
+      setSimKey(dtoJson);
+      setSimFilas(filasPedido);
+    }, 500);
     return () => clearTimeout(t);
-  }, [dtoJson]);
+  }, [dtoJson, filasPedido]);
   const {
-    data: armadaUltima,
+    data: simulada,
     error: errorSim,
     isValidating: simulando,
-  } = useSWR(simKey ? ['operacion/coordinar/simular', simKey] : null, () => operacionService.simular(JSON.parse(simKey!), id), {
-    keepPreviousData: true,
-    revalidateOnFocus: false,
-    shouldRetryOnError: false,
-  });
+  } = useSWR(
+    simKey ? ['operacion/coordinar/simular', simKey, simFilas] : null,
+    async () => ({ armada: await operacionService.simular(JSON.parse(simKey!), id), pedido: simKey, filas: simFilas.split(',') }),
+    {
+      keepPreviousData: true,
+      revalidateOnFocus: false,
+      shouldRetryOnError: false,
+    },
+  );
+  const armadaUltima = simulada?.armada;
   // Sin guía, marca o fincas completas no hay nada que mostrar.
   const armada = dto ? armadaUltima : undefined;
+
+  // DAE no vigentes, por fila. Se descartan los de filas que cambiaron desde ese cálculo.
+  const avisosDae = useMemo(() => {
+    const out = new Map<string, AvisoDaeNoVigente>();
+    for (const a of dto ? (simulada?.armada.avisos ?? []) : []) {
+      if (a.tipo !== 'DAE_NO_VIGENTE') continue;
+      const l = form?.lineas.find((x) =>
+        a.indice !== undefined ? x.key === simulada!.filas[a.indice] : a.idLinea !== null && x.idLinea === a.idLinea,
+      );
+      if (l && l.dae.trim() === a.dae.trim()) out.set(l.key, a);
+    }
+    return out;
+  }, [dto, simulada, form]);
+  // Las propuestas por el registro (en cursiva) se vuelven a proponer solas: no se preguntan.
+  const daePorRevisar = (form?.lineas ?? []).flatMap((l) => {
+    const a = avisosDae.get(l.key);
+    return a && !(l.auto.dae && a.sugerida) ? [{ key: l.key, aviso: a, idFinca: l.idFinca }] : [];
+  });
+  const calculoAlDia = !!simulada && simulada.pedido === dtoJson && !simulando;
+  const hayDaePorRevisar = daePorRevisar.length > 0;
+  useEffect(() => {
+    if (revisionDae && calculoAlDia) setRevisionDae(hayDaePorRevisar ? 'abierta' : null);
+  }, [revisionDae, calculoAlDia, hayDaePorRevisar]);
+
+  const reemplazarDaes = () => {
+    setTocado(true);
+    const nuevas = new Map(daePorRevisar.filter((x) => x.aviso.sugerida).map((x) => [x.key, x.aviso.sugerida!]));
+    setForm(
+      (f) =>
+        f && {
+          ...f,
+          lineas: f.lineas.map((l) => (nuevas.has(l.key) ? { ...l, dae: nuevas.get(l.key)!, auto: { ...l.auto, dae: false } } : l)),
+        },
+    );
+    setRevisionDae(null);
+  };
 
   // Mientras no se editen, tarifa y conceptos siguen a la aerolínea y al peso, y el
   // handling al cliente a la ficha del cliente.
@@ -200,6 +261,10 @@ export function CoordinarPage({ id }: { id?: number }) {
 
   const cambiarCabecera = (cambios: Partial<CabeceraForm>) => {
     setTocado(true);
+    // Mientras se escribe la fecha pasa por años como 0002: esos no se revisan.
+    if (cambios.fechaVuelo !== undefined) {
+      setRevisionDae(/^20/.test(cambios.fechaVuelo) && form?.lineas.some(lineaCompleta) ? 'pendiente' : null);
+    }
     setForm((f) => f && { ...f, cabecera: { ...f.cabecera, ...cambios } });
   };
 
@@ -375,6 +440,11 @@ export function CoordinarPage({ id }: { id?: number }) {
     setForm((f) => f && { ...f, cliente: { ...f.cliente, [campo]: valor }, clienteAuto: false });
   };
 
+  const aplicarSugerencias = (cambios: LiquidacionForm) => {
+    setTocado(true);
+    setForm((f) => f && { ...f, cliente: { ...f.cliente, ...cambios }, clienteAuto: false });
+  };
+
   const recalcular = () => {
     setTocado(true);
     setForm((f) => {
@@ -450,6 +520,7 @@ export function CoordinarPage({ id }: { id?: number }) {
         const vacio = formVacio();
         setForm({ ...vacio, cabecera: { ...vacio.cabecera, fechaVuelo: form.cabecera.fechaVuelo } });
         setNombresFinca({});
+        setVerMarcas(false);
         setIntentoGuardar(false);
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else {
@@ -460,6 +531,36 @@ export function CoordinarPage({ id }: { id?: number }) {
     } finally {
       setGuardando(false);
     }
+  };
+
+  /** Enter al final de la última fila completa: otra finca, como en la grilla del viejo. */
+  const alFinalDeFila = (key: string) => {
+    const ultima = form?.lineas[form.lineas.length - 1];
+    if (!ultima || ultima.key !== key || !lineaCompleta(ultima)) return false;
+    // Fuera de un evento React dibuja después: la fila tiene que estar para poner ahí el cursor.
+    flushSync(() => agregarLinea());
+    return true;
+  };
+
+  const bloqueada = !!id && !!coordinacion && (coordinacion.origen === 'ACCESS' || coordinacion.estado !== 'BORRADOR');
+  useAtajos({
+    grabar: () => {
+      if (form && !guardando && !bloqueada) grabar();
+    },
+    recalcular: armadaUltima ? recalcular : undefined,
+    alFaltarElegir: () => toast.warning('Elige una opción de la lista (o borra lo escrito) antes de grabar.'),
+  });
+
+  /** Se repartió una finca: si esta guía recibió cajas, se vuelve a cargar (no tenía cambios sin grabar). */
+  const alRepartir = async (ids: number[]) => {
+    setRepartiendo(false);
+    if (!id || !ids.includes(id)) return;
+    const c = await recargar();
+    if (!c) return;
+    setForm(desdeDetalle(c));
+    setNombresFinca(
+      Object.fromEntries(c.guias.filter((g) => g.finca).map((g) => [g.finca!.id, g.finca!.alias || g.finca!.nombre])),
+    );
   };
 
   const volver = id ? `/operacion/coordinaciones/${id}` : '/operacion/coordinaciones';
@@ -487,7 +588,7 @@ export function CoordinarPage({ id }: { id?: number }) {
       </Box>
     );
   }
-  if (id && coordinacion && (coordinacion.origen === 'ACCESS' || coordinacion.estado !== 'BORRADOR')) {
+  if (coordinacion && bloqueada) {
     return (
       <AppPage title="Modificar coordinación">
         <Alert severity="info">
@@ -495,12 +596,19 @@ export function CoordinarPage({ id }: { id?: number }) {
             ? 'Esta coordinación viene del sistema viejo: mientras se usen los dos sistemas, se modifica allá.'
             : 'Solo se modifica una coordinación abierta. Si ya se cortó, reábrela desde el detalle (⋯ → Reabrir guía).'}{' '}
           <Link href={`/operacion/coordinaciones/${id}`}>Volver al detalle</Link>
+          {coordinacion.origen === 'SISTEMA' && coordinacion.estado === 'CORTADO' && (
+            <>
+              {' · '}
+              <Link href={`/operacion/daes/correccion?q=${coordinacion.numeroGuia ?? ''}`}>Corregir solo la DAE</Link>
+            </>
+          )}
         </Alert>
       </AppPage>
     );
   }
 
   const t = armada?.totales;
+  const variasMarcas = tieneVariasMarcas(form);
   const errorPesoCobrable = errorSimulacion && /peso cobrable/i.test(errorSimulacion) ? errorSimulacion : null;
 
   return (
@@ -517,7 +625,7 @@ export function CoordinarPage({ id }: { id?: number }) {
         </Button>
       }
     >
-      <Stack spacing={2} sx={{ pb: 12 }}>
+      <Stack spacing={2} sx={{ pb: 12 }} {...enterAvanza(alFinalDeFila)}>
         {!id && (
           <Alert severity="info" variant="outlined">
             Puedes grabar solo la cabecera: las fincas con usuario del portal cargan ahí su detalle (las demás siguen en
@@ -531,6 +639,7 @@ export function CoordinarPage({ id }: { id?: number }) {
           onConsignatario={alElegirConsignatario}
           errores={errores}
           rutaAerolinea={parametros?.aerolinea?.ruta}
+          idActual={id}
         />
 
         <AvisosCoordinacion
@@ -550,6 +659,11 @@ export function CoordinarPage({ id }: { id?: number }) {
           onRepartirPeso={repartirPeso}
           errores={errores}
           daesRegistro={daesRegistro}
+          avisosDae={avisosDae}
+          idConsignatario={form.cabecera.idConsignatario}
+          conMarca={variasMarcas || verMarcas}
+          onVariasMarcas={variasMarcas ? undefined : setVerMarcas}
+          onRepartirFinca={() => setRepartiendo(true)}
         />
 
         <LiquidacionEditor
@@ -572,6 +686,8 @@ export function CoordinarPage({ id }: { id?: number }) {
           handlingAuto={form.handlingAuto}
           clienteAuto={form.clienteAuto}
           propuestaCliente={form.clienteAuto ? propuestaCliente?.desde : undefined}
+          sugerencias={armada?.sugerenciasCobroCliente}
+          onAplicarSugerencias={aplicarSugerencias}
           errorPesoCobrable={errorPesoCobrable}
         />
       </Stack>
@@ -640,12 +756,37 @@ export function CoordinarPage({ id }: { id?: number }) {
               startIcon={guardando ? <CircularProgress size={16} color="inherit" /> : <GrabarIcon />}
               disabled={guardando}
               onClick={() => grabar()}
+              title="Ctrl+S o Alt+G"
             >
               Grabar
             </Button>
           </Stack>
         </Stack>
       </Paper>
+
+      <AvisosDaeDialog
+        abierto={revisionDae === 'abierta' && hayDaePorRevisar}
+        fechaVuelo={form.cabecera.fechaVuelo}
+        filas={daePorRevisar.map(({ key, aviso, idFinca }) => ({
+          key,
+          finca: aviso.finca || (idFinca !== null && nombresFinca[idFinca]) || '—',
+          dae: aviso.dae,
+          sugerida: aviso.sugerida,
+        }))}
+        onReemplazar={reemplazarDaes}
+        onDejar={() => setRevisionDae(null)}
+      />
+
+      <RepartirFincaDialog
+        abierto={repartiendo}
+        onCerrar={() => setRepartiendo(false)}
+        onListo={alRepartir}
+        idConsignatario={form.cabecera.idConsignatario}
+        fechaVuelo={form.cabecera.fechaVuelo}
+        idActual={id}
+        conCambios={tocado}
+        parametros={parametros}
+      />
 
       <Dialog open={salida !== null} onClose={() => setSalida(null)} maxWidth="xs" fullWidth>
         <DialogTitle>¿Salir sin grabar?</DialogTitle>

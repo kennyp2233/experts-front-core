@@ -86,7 +86,8 @@ const CSS = `
   body * { visibility: hidden; }
   .man-hojas, .man-hojas * { visibility: visible; }
   .man-hojas { padding: 0; display: block; }
-  .man { box-shadow: none; width: auto; padding: 0; }
+  /* Medio milímetro libre a la derecha: una tabla del ancho exacto de la hoja puede perder ese borde. */
+  .man { box-shadow: none; width: auto; padding: 0 0.5mm 0 0; }
   .no-imprimir { display: none !important; }
   .man-raiz { min-height: 0 !important; background: #fff !important; }
 }
@@ -150,7 +151,7 @@ function Manifiesto({ d }: { d: DatosManifiesto }) {
               <td className="n">{nf.format(g.kg)}</td>
               <td className="n">{nf2.format(g.fulls)}</td>
               <td>{g.dae ?? ''}</td>
-              <td className="chico">{g.productos.join(', ')}</td>
+              <td>{g.productos.join(', ')}</td>
             </tr>
           ))}
           <tr className="total">

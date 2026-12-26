@@ -141,6 +141,30 @@ export interface GuiaHija {
   lineas: LineaGuiaHija[];
 }
 
+/** La DAE de una línea no está vigente en la fecha de vuelo. Solo avisa: nunca se cambia sola. */
+export interface AvisoDaeNoVigente {
+  tipo: 'DAE_NO_VIGENTE';
+  /** null = línea que todavía no se ha guardado (ver `indice`). */
+  idLinea: number | null;
+  /** Posición de la línea en `lineas` del pedido (base 0); solo al simular o guardar. */
+  indice?: number;
+  idFinca?: number;
+  finca?: string | null;
+  dae: string;
+  /** La DAE activa y vigente de esa finca para esa fecha, si hay exactamente una. */
+  sugerida?: string;
+}
+
+/** Lo que se le cobró de más al cliente en su última guía cortada. Informativo: el servidor nunca lo aplica. */
+export interface SugerenciasCobroCliente {
+  otros?: number;
+  /** Peso cobrado al cliente − peso de la guía. */
+  pesoExtraKg?: number;
+  /** Número (AWB) y fecha de vuelo de la guía de la que salen. */
+  deGuia: string;
+  fecha: string;
+}
+
 export interface CoordinacionDetalle extends CoordinacionResumen {
   /** Fecha de la última modificación: se manda al grabar para no pisar lo que cargó una finca. */
   version: string;
@@ -172,6 +196,9 @@ export interface CoordinacionDetalle extends CoordinacionResumen {
     incentivo: number | null;
   };
   certificadoOrigen: string | null;
+  /** Último corte hecho en el sistema nuevo; null = no se sabe (vino del viejo o se cortó antes de registrarlo). */
+  cortadoPor?: string | null;
+  cortadoEn?: string | null;
   liquidaciones: Liquidacion[];
   rutas: TramoRuta[];
   manifiesto: {
@@ -179,6 +206,8 @@ export interface CoordinacionDetalle extends CoordinacionResumen {
     aduana: string | null;
     anio: string | null;
     tipo: string | null;
+    /** true = la aerolínea del manifiesto la escribió una persona (no se recalcula desde la ruta). */
+    tipoManual?: boolean;
     numero: string | null;
     vuelo: string | null;
     fechaArribo: string | null;
@@ -440,6 +469,18 @@ export interface LineaCoordinacionDto {
   factura?: string;
 }
 
+/** Vuelo y manifiesto de carga (los da la aerolínea). */
+/** Al corregir, lo que no viene queda igual y `null` lo borra. */
+export interface VueloManifiestoDto {
+  vuelo?: string | null;
+  salida?: string | null;
+  llegada?: string | null;
+  numeroManifiesto?: string | null;
+  secuencial?: string | null;
+  /** Aerolínea del manifiesto escrita a mano (máx. 3). Sin ella, se calcula desde la ruta. */
+  tipo?: string | null;
+}
+
 export interface GuardarCoordinacionDto {
   /** Al modificar: la versión que se cargó; si cambió (una finca cargó), el servidor no graba. */
   version?: string;
@@ -459,7 +500,7 @@ export interface GuardarCoordinacionDto {
   /** Lo que se le cobra al cliente, si es distinto (Access: "corte extra"). */
   cobroCliente?: ValoresLiquidacion;
   /** Vuelo y manifiesto (los da la aerolínea). */
-  vuelo?: { vuelo?: string; salida?: string; llegada?: string; numeroManifiesto?: string; secuencial?: string };
+  vuelo?: VueloManifiestoDto;
   /** Tramos de la ruta; sin ellos se usa la ruta de la aerolínea. */
   rutas?: Array<{ tipoRuta: TipoTramo; codigo: string }>;
 }
@@ -501,6 +542,8 @@ export interface CoordinacionArmada {
     desde: { id: number; numeroGuia: string | null; fechaVuelo: string };
   } | null;
   advertencias: string[];
+  avisos?: AvisoDaeNoVigente[];
+  sugerenciasCobroCliente?: SugerenciasCobroCliente;
 }
 
 /** Vista previa del archivo de manifiesto para FlowerCargo. */
@@ -553,4 +596,54 @@ export interface CoordinacionAnulada {
 export interface CorregirCoordinacionDto {
   nota?: string;
   lineas?: Array<{ idLinea: number; factura?: string; nota?: string }>;
+  /** Vuelo y manifiesto corregidos sin reabrir la guía (no recalcula cobros). */
+  manifiesto?: VueloManifiestoDto;
+}
+
+/** Parte de una línea que pasa a otra guía; sin fulls/kg/tallos, proporcionales a las cajas. */
+export interface TransferenciaParcialDto {
+  idLinea: number;
+  cajas: number;
+  fulls?: number;
+  pesoKg?: number;
+  tallos?: number;
+}
+
+export interface TransferirLineasDto {
+  idDestino: number;
+  /** Líneas que pasan enteras (puede ir vacía si hay `parciales`). */
+  idsLinea: number[];
+  /** Una línea va aquí o en `idsLinea`, no en las dos. */
+  parciales?: TransferenciaParcialDto[];
+  /** Por defecto true: la línea conserva su marca en el destino. */
+  conservarMarca?: boolean;
+}
+
+/** Cuerpo de POST :id/corte. Sin `confirmarAvisos`, 409 con `avisos` si hay DAE no vigentes. */
+export interface CortarCoordinacionDto {
+  confirmarAvisos?: boolean;
+}
+
+/** Va en la consulta de DELETE :id/corte (`?motivo=`), mínimo 5 caracteres. */
+export interface ReabrirCoordinacionDto {
+  motivo: string;
+}
+
+export interface RepartoGuiaDto {
+  idCoordinacion: number;
+  cajas: number;
+  fulls: number;
+  pesoKg: number;
+  tallos?: number;
+}
+
+/** Una finca y un producto repartidos entre varias guías abiertas (mínimo dos, sin repetir). */
+export interface RepartirFincaDto {
+  idFinca: number;
+  idProducto: number;
+  idConsignatario?: number;
+  dae?: string;
+  factura?: string;
+  nota?: string;
+  repartos: RepartoGuiaDto[];
 }

@@ -32,38 +32,38 @@ import {
   KeyboardArrowDown as AbrirIcon,
   LockOpenOutlined as ReabrirIcon,
   ReceiptLongOutlined as FacturaIcon,
+  AssignmentOutlined as DaeIcon,
   SwapHoriz as TransferirIcon,
 } from '@mui/icons-material';
+import { string, ValidationError } from 'yup';
 import { useToast } from '@/shared/providers';
-import { getErrorMessage } from '@/shared/utils';
-import { operacionService } from '../../services/operacion.service';
-import type { CoordinacionDetalle } from '../../types/coordinacion';
+import { formatDate, getErrorMessage } from '@/shared/utils';
+import { avisosParaConfirmar, operacionService } from '../../services/operacion.service';
+import type { AvisoDaeNoVigente, CoordinacionDetalle } from '../../types/coordinacion';
 import { formatoAwb, usd } from '../../utils/formato';
+import { TablaAvisosDae } from '../coordinar/AvisosDaeDialog';
+import { CATALOGO_IMPRESIONES } from '../impresion/catalogoImpresiones';
 import { ArchivoFlowerCargo } from './ArchivoFlowerCargo';
 import { CorregirDialog } from './CorregirDialog';
 import { TransferirDialog } from './TransferirDialog';
 
 /** Documentos imprimibles: cada uno abre su hoja en una pestaña nueva. Los de todos los días primero. */
-const IMPRESIONES = [
-  { ruta: 'guia-madre', nombre: 'Guía madre', ayuda: 'Hoja blanca o papel de guía' },
-  { ruta: 'guias-hijas', nombre: 'Guías hijas por finca', ayuda: 'Una House Air Waybill por guía hija' },
-  { ruta: 'manifiesto', nombre: 'Manifiesto', ayuda: 'Consolidated cargo manifest' },
-  { ruta: 'liquidacion-cliente', nombre: 'Liquidación al cliente', ayuda: 'Lo que se le cobra: valores del cliente + handling' },
-] as const;
-/** Los demás documentos del viejo (Export List, etiquetas, Form A): por si se necesitan. */
-const OTRAS_IMPRESIONES = [
-  { ruta: 'export-list', nombre: 'Export List', ayuda: 'Fincas, guías hijas, DAE, cajas, tallos, kg y valor' },
-  { ruta: 'etiquetas', nombre: 'Etiquetas', ayuda: 'Por guía hija o por caja (formato provisional)' },
-  { ruta: 'forma-a', nombre: 'Form A', ayuda: 'Certificado de origen (hoy lo emiten EBF y FlowerCargo)' },
-] as const;
-const NECESITA_HIJAS: ReadonlyArray<string> = ['guias-hijas', 'manifiesto', 'export-list', 'etiquetas'];
+const IMPRESIONES = CATALOGO_IMPRESIONES.filter((x) => x.porGuia && x.grupo === 'principal');
+/** Los demás documentos del viejo: por si se necesitan. */
+const OTRAS_IMPRESIONES = CATALOGO_IMPRESIONES.filter((x) => x.porGuia && x.grupo === 'otros');
+
+const motivoReapertura = string()
+  .trim()
+  .required('Escribe por qué se reabre.')
+  .min(5, 'Escribe el motivo con al menos 5 letras.')
+  .max(200);
 
 /**
  * Acciones de la coordinación, con una sola acción principal (naranja, al
  * final) según el estado:
  * - Abierta (sistema nuevo): Imprimir · Modificar · **Cortar guía** · ⋯
- *   (FlowerCargo, facturas y notas, pasar cajas, anular).
- * - Cortada: Imprimir · Facturas y notas · **Archivo FlowerCargo** (lo que sigue) · ⋯
+ *   (FlowerCargo; facturas, notas y vuelo; pasar cajas; anular).
+ * - Cortada: Imprimir · Facturas, notas y vuelo · **Archivo FlowerCargo** (lo que sigue) · ⋯
  *   (reabrir: deshace el corte por si algo salió mal).
  * - Del sistema viejo: se ven pero no se tocan (Imprimir · Archivo FlowerCargo).
  * "Imprimir" (guía madre, guías hijas, manifiesto) está siempre primero, antes y
@@ -74,6 +74,9 @@ export function AccionesCoordinacion({ c, onCambio }: { c: CoordinacionDetalle; 
   const toast = useToast();
   const [dialogo, setDialogo] = useState<'cortar' | 'reabrir' | 'anular' | 'flowercargo' | 'corregir' | 'transferir' | null>(null);
   const [motivo, setMotivo] = useState('');
+  const [errorMotivo, setErrorMotivo] = useState<string | null>(null);
+  /** El servidor pidió confirmar el corte: estas DAE no están vigentes en la fecha de vuelo. */
+  const [avisosCorte, setAvisosCorte] = useState<AvisoDaeNoVigente[] | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [menuImprimir, setMenuImprimir] = useState<HTMLElement | null>(null);
   const [trabajando, setTrabajando] = useState(false);
@@ -85,15 +88,25 @@ export function AccionesCoordinacion({ c, onCambio }: { c: CoordinacionDetalle; 
   const cliente = c.corteExtra ? c.liquidaciones.find((l) => l.tipo === 'CORTE_EXTRA') : undefined;
 
   const ejecutar = async (accion: 'cortar' | 'reabrir' | 'anular') => {
+    if (accion === 'reabrir') {
+      try {
+        motivoReapertura.validateSync(motivo);
+        setErrorMotivo(null);
+      } catch (e) {
+        if (!(e instanceof ValidationError)) throw e;
+        setErrorMotivo(e.message);
+        return;
+      }
+    }
     setTrabajando(true);
     try {
       if (accion === 'cortar') {
-        await operacionService.cortarCoordinacion(c.id);
+        await operacionService.cortarCoordinacion(c.id, avisosCorte ? { confirmarAvisos: true } : {});
         toast.success('Guía cortada. Lo que sigue: bajar el archivo de FlowerCargo.');
         setDialogo(null);
         onCambio();
       } else if (accion === 'reabrir') {
-        await operacionService.reabrirCoordinacion(c.id, motivo.trim() || undefined);
+        await operacionService.reabrirCoordinacion(c.id, motivo.trim());
         toast.success(`Guía ${guia} reabierta: se puede modificar otra vez.`);
         setDialogo(null);
         onCambio();
@@ -103,10 +116,21 @@ export function AccionesCoordinacion({ c, onCambio }: { c: CoordinacionDetalle; 
         router.push('/operacion/coordinaciones');
       }
     } catch (e) {
-      toast.error(getErrorMessage(e));
+      const avisos = accion === 'cortar' && !avisosCorte ? avisosParaConfirmar(e) : null;
+      if (avisos) setAvisosCorte(avisos);
+      else toast.error(getErrorMessage(e));
     } finally {
       setTrabajando(false);
     }
+  };
+
+  const abrirCorte = () => {
+    setAvisosCorte(null);
+    setDialogo('cortar');
+  };
+  const fincaDeAviso = (a: AvisoDaeNoVigente) => {
+    const g = c.guias.find((x) => x.lineas.some((l) => l.id === a.idLinea));
+    return g?.finca ? g.finca.alias || g.finca.nombre : a.finca || '—';
   };
 
   const flowerCargo = c.estado !== 'ANULADO';
@@ -125,10 +149,10 @@ export function AccionesCoordinacion({ c, onCambio }: { c: CoordinacionDetalle; 
       <Menu anchorEl={menuImprimir} open={menuImprimir !== null} onClose={() => setMenuImprimir(null)}>
         {[...IMPRESIONES, null, ...OTRAS_IMPRESIONES].map((x) => {
           if (!x) return <Divider key="otros" sx={{ my: 0.5 }} />;
-          const deshabilitado = NECESITA_HIJAS.includes(x.ruta) && !hayHijas;
+          const deshabilitado = x.necesitaHijas && !hayHijas;
           return (
-            <MenuItem key={x.ruta} disabled={deshabilitado} onClick={() => abrirImpresion(x.ruta)}>
-              <ListItemText primary={x.nombre} secondary={deshabilitado ? 'La coordinación no tiene guías hijas' : x.ayuda} />
+            <MenuItem key={x.clave} disabled={deshabilitado} onClick={() => abrirImpresion(x.ruta)}>
+              <ListItemText primary={x.titulo} secondary={deshabilitado ? 'La coordinación no tiene guías hijas' : x.ayuda} />
             </MenuItem>
           );
         })}
@@ -144,7 +168,7 @@ export function AccionesCoordinacion({ c, onCambio }: { c: CoordinacionDetalle; 
           <Button component={Link} href={`/operacion/coordinaciones/${c.id}/editar`} startIcon={<ModificarIcon />} variant="outlined">
             Modificar
           </Button>
-          <Button startIcon={<CortarIcon />} variant="contained" onClick={() => setDialogo('cortar')}>
+          <Button startIcon={<CortarIcon />} variant="contained" onClick={abrirCorte}>
             Cortar guía
           </Button>
           <Tooltip title="Más acciones">
@@ -174,7 +198,7 @@ export function AccionesCoordinacion({ c, onCambio }: { c: CoordinacionDetalle; 
               <ListItemIcon>
                 <FacturaIcon fontSize="small" />
               </ListItemIcon>
-              <ListItemText>Facturas y notas</ListItemText>
+              <ListItemText>Facturas, notas y vuelo</ListItemText>
             </MenuItem>
             <MenuItem
               disabled={!hayHijas}
@@ -209,7 +233,7 @@ export function AccionesCoordinacion({ c, onCambio }: { c: CoordinacionDetalle; 
           {botonImprimir}
           {c.origen === 'SISTEMA' && c.estado === 'CORTADO' && hayHijas && (
             <Button startIcon={<FacturaIcon />} variant="outlined" onClick={() => setDialogo('corregir')}>
-              Facturas y notas
+              Facturas, notas y vuelo
             </Button>
           )}
           {/* Después del corte lo que sigue es el archivo de FlowerCargo: va al final, como acción principal. */}
@@ -235,6 +259,7 @@ export function AccionesCoordinacion({ c, onCambio }: { c: CoordinacionDetalle; 
                   onClick={() => {
                     setMenu(null);
                     setMotivo('');
+                    setErrorMotivo(null);
                     setDialogo('reabrir');
                   }}
                 >
@@ -242,6 +267,12 @@ export function AccionesCoordinacion({ c, onCambio }: { c: CoordinacionDetalle; 
                     <ReabrirIcon fontSize="small" />
                   </ListItemIcon>
                   <ListItemText primary="Reabrir guía" secondary="Deshace el corte" />
+                </MenuItem>
+                <MenuItem component={Link} href={`/operacion/daes/correccion?q=${c.numeroGuia ?? ''}`} disabled={!hayHijas}>
+                  <ListItemIcon>
+                    <DaeIcon fontSize="small" />
+                  </ListItemIcon>
+                  <ListItemText primary="Corregir la DAE" secondary="Sin reabrir la guía" />
                 </MenuItem>
               </Menu>
             </>
@@ -258,10 +289,32 @@ export function AccionesCoordinacion({ c, onCambio }: { c: CoordinacionDetalle; 
 
       {flowerCargo && <ArchivoFlowerCargo c={c} abierto={dialogo === 'flowercargo'} onCerrar={() => setDialogo(null)} />}
 
-      <Dialog open={dialogo === 'cortar'} onClose={() => setDialogo(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>Cortar guía {guia}</DialogTitle>
+      <Dialog
+        open={dialogo === 'cortar'}
+        onClose={trabajando ? undefined : () => setDialogo(null)}
+        maxWidth={avisosCorte ? 'sm' : 'xs'}
+        fullWidth
+      >
+        <DialogTitle>{avisosCorte ? `¿Cortar la guía ${guia} con DAE no vigentes?` : `Cortar guía ${guia}`}</DialogTitle>
         <DialogContent>
           <Stack spacing={1.5}>
+            {avisosCorte && (
+              <>
+                <Alert severity="warning">
+                  Hay DAE que no están vigentes el {formatDate(c.fechaVuelo)}. Para cambiarlas, cancela y modifica la coordinación.
+                </Alert>
+                {avisosCorte.length > 0 && (
+                  <TablaAvisosDae
+                    filas={avisosCorte.map((a, i) => ({
+                      key: `${a.idLinea ?? 'n'}-${i}`,
+                      finca: fincaDeAviso(a),
+                      dae: a.dae,
+                      sugerida: a.sugerida,
+                    }))}
+                  />
+                )}
+              </>
+            )}
             <Alert severity="info" variant="outlined">
               Cortada, la guía ya no se modifica ni se anula, sale del portal de las fincas y pasa al estado de cuenta del
               cliente. Si algo sale mal, se reabre desde «⋯ → Reabrir guía».
@@ -290,7 +343,7 @@ export function AccionesCoordinacion({ c, onCambio }: { c: CoordinacionDetalle; 
             disabled={trabajando}
             startIcon={trabajando ? <CircularProgress size={16} color="inherit" /> : <CortarIcon />}
           >
-            Cortar guía
+            {avisosCorte ? 'Cortar de todos modos' : 'Cortar guía'}
           </Button>
         </DialogActions>
       </Dialog>
@@ -308,9 +361,15 @@ export function AccionesCoordinacion({ c, onCambio }: { c: CoordinacionDetalle; 
               mandaste el archivo de FlowerCargo, vuelve a generarlo después del nuevo corte.
             </Typography>
             <TextField
-              label="Motivo (opcional)"
+              label="Motivo"
+              required
               value={motivo}
-              onChange={(e) => setMotivo(e.target.value)}
+              onChange={(e) => {
+                setMotivo(e.target.value);
+                setErrorMotivo(null);
+              }}
+              error={!!errorMotivo}
+              helperText={errorMotivo ?? 'Queda en el historial de la guía.'}
               size="small"
               fullWidth
               placeholder="P. ej. la aerolínea cambió el peso cobrable"

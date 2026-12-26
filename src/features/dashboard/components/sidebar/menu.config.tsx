@@ -20,6 +20,11 @@ import {
   SupervisedUserCircleOutlined as UsuariosClientesIcon,
   PowerSettingsNewOutlined as CorteIcon,
   CloudSyncOutlined as PendientesEbfIcon,
+  FolderCopyOutlined as DocumentosFechasIcon,
+  EditNoteOutlined as CorreccionDaeIcon,
+  AccountBalanceOutlined as AduanaIcon,
+  PlaylistAddCheckOutlined as GuiasPorFincaIcon,
+  ManageAccountsOutlined as UsuariosOficinaIcon,
 } from '@mui/icons-material';
 import type { MenuSection } from './types';
 
@@ -47,10 +52,15 @@ export const MENU_SECTIONS: MenuSection[] = [
         roles: ['ADMIN', 'USER'],
       },
       { label: 'Coordinaciones', icon: <CoordinacionesIcon />, href: '/operacion/coordinaciones', roles: ['ADMIN', 'USER'] },
+      // Impresión en lote y programación por rango de fechas (frmPINRepGen del viejo).
+      { label: 'Documentos por fechas', icon: <DocumentosFechasIcon />, href: '/operacion/documentos', roles: ['ADMIN', 'USER'] },
       // Lo que falta para que EBF tenga lo mismo que las coordinaciones (ADR 0004)
       { label: 'Pendientes EBF', icon: <PendientesEbfIcon />, href: '/operacion/ebf', roles: ['ADMIN', 'USER'] },
       // Como "Administración de DAEs" / F4 del viejo (las fincas registran las suyas en su portal).
       { label: 'DAEs', icon: <DaesOficinaIcon />, href: '/operacion/daes', roles: ['ADMIN', 'USER'] },
+      { label: 'Corrección de DAE', icon: <CorreccionDaeIcon />, href: '/operacion/daes/correccion', roles: ['ADMIN', 'USER'] },
+      // Solo archivos descargables: el portal no transmite a la aduana.
+      { label: 'Declaración aduana', icon: <AduanaIcon />, href: '/operacion/aduana', roles: ['ADMIN', 'USER'] },
       { label: 'Validación', icon: <ValidacionIcon />, href: '/operacion/validacion', roles: ['ADMIN'] },
     ],
   },
@@ -60,6 +70,7 @@ export const MENU_SECTIONS: MenuSection[] = [
     items: [
       { label: 'Estado de cuenta', icon: <EstadoCuentaIcon />, href: '/operacion/cuentas/estado-cuenta', roles: ['ADMIN', 'USER'] },
       { label: 'Ventas y liquidación', icon: <VentasIcon />, href: '/operacion/cuentas/ventas', roles: ['ADMIN', 'USER'] },
+      { label: 'Guías por finca', icon: <GuiasPorFincaIcon />, href: '/operacion/cuentas/guias-por-finca', roles: ['ADMIN', 'USER'] },
     ],
   },
   {
@@ -88,6 +99,7 @@ export const MENU_SECTIONS: MenuSection[] = [
     title: 'Sistema',
     items: [
       { label: 'Datos maestros', icon: <MaestrosIcon />, href: '/maestros', roles: ['ADMIN', 'USER'] },
+      { label: 'Usuarios de oficina', icon: <UsuariosOficinaIcon />, href: '/admin/usuarios', roles: ['ADMIN'] },
       { label: 'Corte definitivo', icon: <CorteIcon />, href: '/operacion/corte-definitivo', roles: ['ADMIN'] },
       { label: 'Sincronización EBF', icon: <SyncIcon />, href: '/sync/ebf-access' },
     ],

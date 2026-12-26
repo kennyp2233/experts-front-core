@@ -35,7 +35,8 @@ import type {
   ProductoOption,
   SelectOption,
 } from '../types/coordinar';
-import { ebfCoordinarService } from '../services/ebf-coordinar.service';
+import { ebfCoordinarService, type ConfirmacionEbf } from '../services/ebf-coordinar.service';
+import { ConfirmacionEscrituraEbf, motivoValido } from './DeleteCoordinacionDialog';
 import { ebfService } from '../services/ebf.service';
 import { coordinacionesKey } from '../hooks/useEbf';
 
@@ -137,6 +138,7 @@ export function NuevaCoordinacionForm() {
   const [bxs, setBxs] = useState<number | null>(null);
   const [pcs, setPcs] = useState<number | null>(null);
   const [calculating, setCalculating] = useState(false);
+  const [motivo, setMotivo] = useState('');
 
   const producto: ProductoOption | null = useMemo(() => {
     if (!spec || productoId == null) return null;
@@ -205,11 +207,14 @@ export function NuevaCoordinacionForm() {
     daeId != null &&
     productoId != null &&
     (!producto.isCompoundProduct || compoundProductos.length >= 2) &&
+    motivoValido(motivo) &&
     !submitting;
 
   const onSubmit = async () => {
     if (!canSubmit || !producto) return;
-    const dto: CreateCoordinacionDto = {
+    const dto: CreateCoordinacionDto & ConfirmacionEbf = {
+      confirmado: true,
+      motivo: motivo.trim(),
       exportadorId: expId!,
       consignatarioMarcacionId: marcId!,
       docCoordinacionId: vueloId!,
@@ -230,6 +235,7 @@ export function NuevaCoordinacionForm() {
     try {
       const r = await submit(dto);
       if (r.ok) {
+        setMotivo('');
         // El back cachea la lista ~2 min: se precarga la página 1 sin caché
         // para que la coordinación nueva aparezca al ir a la lista.
         globalMutate(
@@ -603,6 +609,7 @@ export function NuevaCoordinacionForm() {
       )}
 
       {/* === Submit + result === */}
+      {spec && <ConfirmacionEscrituraEbf motivo={motivo} onChange={setMotivo} />}
       <Stack direction="row" spacing={2} justifyContent="flex-end">
         {result && (
           <Button size="small" onClick={reset}>

@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import {
   Accordion,
@@ -7,15 +8,21 @@ import {
   AccordionSummary,
   Button,
   Grid,
+  ListItemText,
+  Menu,
   MenuItem,
   Paper,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
-import { ExpandMore as AbrirIcon } from '@mui/icons-material';
+import { ContentCopy as CopiarIcon, ExpandMore as AbrirIcon } from '@mui/icons-material';
+import { formatDateTime } from '@/shared/utils';
+import { useVuelosDelDia } from '../../hooks/useCoordinaciones';
+import type { JuegoVuelo } from '../../services/operacion.service';
 import type { Opcion, TipoTramo } from '../../types/coordinacion';
-import { type CabeceraForm, ID_CAMPO, rutaVacia } from './formulario';
+import { formatoAwb } from '../../utils/formato';
+import { aLocal, type CabeceraForm, ID_CAMPO, rutaVacia, tipoSegunRuta } from './formulario';
 import { OpcionAutocomplete } from './OpcionAutocomplete';
 
 interface Props {
@@ -27,6 +34,8 @@ interface Props {
   errores: Set<string>;
   /** Ruta por defecto de la aerolínea (se usa si no se cambia). */
   rutaAerolinea?: Array<{ tipoRuta: TipoTramo; codigo: string }>;
+  /** Esta coordinación, para no ofrecerla en "Copiar de otra guía del día". */
+  idActual?: number;
 }
 
 /** Tramos en el orden de la ventana vieja: From · To1 By1 · To2 By2 · To3 By3. */
@@ -52,10 +61,74 @@ function resumenVuelo(c: CabeceraForm) {
     ruta && `ruta ${ruta}`,
     c.vuelo.trim() && `vuelo ${c.vuelo.trim().toUpperCase()}`,
     c.numeroManifiesto.trim() && `manifiesto ${c.numeroManifiesto.trim()}`,
+    c.tipoManifiesto.trim() && `manifiesto de ${c.tipoManifiesto.trim().toUpperCase()}`,
     c.secuencial.trim() && `secuencial ${c.secuencial.trim()}`,
     c.referencia.trim() && `ref. ${c.referencia.trim()}`,
   ].filter(Boolean);
   return partes.length ? partes.join(' · ') : 'Los da la aerolínea; se pueden completar después.';
+}
+
+/**
+ * "Copiar de otra guía del día": el vuelo, las horas y el manifiesto de otra
+ * guía con el mismo día de vuelo (el botón junto al manifiesto del viejo). El
+ * secuencial no se copia: es la posición de cada guía en el manifiesto.
+ */
+function CopiarVuelo({
+  fecha,
+  idAerolinea,
+  idActual,
+  onCopiar,
+}: {
+  fecha: string;
+  idAerolinea: number | null;
+  idActual?: number;
+  onCopiar: (j: JuegoVuelo) => void;
+}) {
+  const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const otros = useVuelosDelDia(fecha, idAerolinea, idActual);
+  if (!otros) return null;
+  return (
+    <>
+      <Button
+        size="small"
+        startIcon={<CopiarIcon />}
+        disabled={otros.length === 0}
+        onClick={(e) => setMenu(e.currentTarget)}
+        sx={{ color: 'text.secondary' }}
+      >
+        {otros.length === 0 ? 'Sin otras guías con vuelo ese día' : 'Copiar de otra guía del día'}
+      </Button>
+      <Menu anchorEl={menu} open={menu !== null} onClose={() => setMenu(null)}>
+        {otros.map((j, i) => (
+          <MenuItem
+            key={`${j.deGuia}-${i}`}
+            onClick={() => {
+              setMenu(null);
+              onCopiar(j);
+            }}
+          >
+            <ListItemText
+              primary={
+                [
+                  j.vuelo && `Vuelo ${j.vuelo}`,
+                  j.numeroManifiesto && `manifiesto ${[j.tipo, j.numeroManifiesto].filter(Boolean).join(' ')}`,
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || 'Solo horas'
+              }
+              secondary={[
+                j.salida && `sale ${formatDateTime(j.salida)}`,
+                j.llegada && `llega ${formatDateTime(j.llegada)}`,
+                j.deGuia && `guía ${formatoAwb(j.deGuia)}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            />
+          </MenuItem>
+        ))}
+      </Menu>
+    </>
+  );
 }
 
 /**
@@ -64,12 +137,26 @@ function resumenVuelo(c: CabeceraForm) {
  * Fecha de vuelo; después destinos, agencia, embarque y pago. La nota
  * (termógrafo…) va a la vista; vuelo y manifiesto, plegados.
  */
-export function CabeceraCoordinacion({ valor: c, onChange, onConsignatario, errores, rutaAerolinea }: Props) {
+export function CabeceraCoordinacion({ valor: c, onChange, onConsignatario, errores, rutaAerolinea, idActual }: Props) {
   const porDefecto = Object.fromEntries((rutaAerolinea ?? []).map((r) => [r.tipoRuta, r.codigo])) as Partial<Record<TipoTramo, string>>;
   const cargada = TRAMOS.some((t) => c.ruta[t.tipo].trim());
   // Al modificar llega la ruta guardada: si es igual a la de la aerolínea, no es "propia".
   const igualAerolinea = !!rutaAerolinea?.length && TRAMOS.every((t) => (c.ruta[t.tipo].trim() || '') === (porDefecto[t.tipo] ?? ''));
   const rutaPropia = cargada && !igualAerolinea;
+  const tipoRuta = tipoSegunRuta(c.ruta, porDefecto);
+
+  const copiarVuelo = (j: JuegoVuelo) => {
+    const tipo = j.tipo?.trim().toUpperCase() ?? '';
+    onChange({
+      // Lo que esa guía no tiene no borra lo que ya estaba escrito.
+      vuelo: j.vuelo || c.vuelo,
+      salida: aLocal(j.salida) || c.salida,
+      llegada: aLocal(j.llegada) || c.llegada,
+      numeroManifiesto: j.numeroManifiesto || c.numeroManifiesto,
+      // Si es la que ya sale de la ruta, sigue siendo la propuesta.
+      tipoManifiesto: !tipo ? c.tipoManifiesto : tipo === tipoRuta ? '' : tipo,
+    });
+  };
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Grid container spacing={1.5}>
@@ -319,6 +406,21 @@ export function CabeceraCoordinacion({ valor: c, onChange, onConsignatario, erro
                 value={c.referencia}
                 onChange={(e) => onChange({ referencia: e.target.value })}
               />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 4, md: 2.5 }}>
+              <TextField
+                size="small"
+                fullWidth
+                label="Aerolínea del manifiesto"
+                placeholder={tipoRuta}
+                helperText="Se propone según la ruta"
+                value={c.tipoManifiesto}
+                onChange={(e) => onChange({ tipoManifiesto: e.target.value.toUpperCase() })}
+                slotProps={{ htmlInput: { maxLength: 3 }, inputLabel: { shrink: true } }}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 'auto' }} sx={{ pt: 0.5 }}>
+              <CopiarVuelo fecha={c.fechaVuelo} idAerolinea={c.idAerolinea} idActual={idActual} onCopiar={copiarVuelo} />
             </Grid>
           </Grid>
         </AccordionDetails>

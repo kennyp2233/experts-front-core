@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import * as yup from 'yup';
 import {
   Alert,
+  Box,
   Button,
   CircularProgress,
   Dialog,
@@ -10,10 +12,37 @@ import {
   DialogContent,
   DialogContentText,
   DialogTitle,
+  Stack,
+  TextField,
 } from '@mui/material';
 import { getErrorMessage } from '@/shared/utils';
-import { useDeleteSubmit } from '../hooks/useCoordinar';
+import { ebfCoordinarService } from '../services/ebf-coordinar.service';
 import type { CoordinacionListItem } from '../types/coordinacion';
+import type { DeleteCoordinacionResult } from '../types/coordinar-update';
+
+const esquemaMotivo = yup.string().trim().required().min(5).max(500);
+
+export const motivoValido = (motivo: string) => esquemaMotivo.isValidSync(motivo);
+
+/** Aviso y motivo de toda escritura directa al portal EBF. */
+export function ConfirmacionEscrituraEbf({ motivo, onChange }: { motivo: string; onChange: (v: string) => void }) {
+  return (
+    <Stack spacing={1.5}>
+      <Alert severity="warning">Esto escribe en el portal EBF real. Queda registrado quién lo hizo y por qué.</Alert>
+      <TextField
+        size="small"
+        fullWidth
+        required
+        label="Motivo"
+        value={motivo}
+        onChange={(e) => onChange(e.target.value)}
+        error={motivo.trim().length > 0 && !motivoValido(motivo)}
+        helperText="Al menos 5 caracteres."
+        slotProps={{ htmlInput: { maxLength: 500 } }}
+      />
+    </Stack>
+  );
+}
 
 interface Props {
   /** Fila a borrar (null cierra el dialog). */
@@ -24,12 +53,17 @@ interface Props {
 }
 
 export function DeleteCoordinacionDialog({ row, onClose, onDeleted }: Props) {
-  const { remove, deleting, result, error, reset } = useDeleteSubmit();
+  const [motivo, setMotivo] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [result, setResult] = useState<DeleteCoordinacionResult | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const open = row != null;
 
   useEffect(() => {
-    if (!open) reset();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (open) return;
+    setMotivo('');
+    setResult(null);
+    setError(null);
   }, [open]);
 
   useEffect(() => {
@@ -40,8 +74,16 @@ export function DeleteCoordinacionDialog({ row, onClose, onDeleted }: Props) {
   const onConfirm = async () => {
     if (!row?.detalleId) return;
     const detalleId = parseInt(row.detalleId, 10);
-    if (!Number.isFinite(detalleId)) return;
-    await remove(detalleId);
+    if (!Number.isFinite(detalleId) || !motivoValido(motivo)) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      setResult(await ebfCoordinarService.delete(detalleId, { confirmado: true, motivo: motivo.trim() }));
+    } catch (e) {
+      setError(e);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -54,6 +96,11 @@ export function DeleteCoordinacionDialog({ row, onClose, onDeleted }: Props) {
           {row?.awb && ` del AWB ${row.awb}`}? Esta acción es{' '}
           <strong>irreversible</strong>.
         </DialogContentText>
+        {!result?.ok && (
+          <Box sx={{ mt: 2 }}>
+            <ConfirmacionEscrituraEbf motivo={motivo} onChange={setMotivo} />
+          </Box>
+        )}
         {result && (
           <Alert
             severity={result.ok ? 'success' : 'error'}
@@ -66,7 +113,7 @@ export function DeleteCoordinacionDialog({ row, onClose, onDeleted }: Props) {
                 }`}
           </Alert>
         )}
-        {error && (
+        {error != null && (
           <Alert severity="error" sx={{ mt: 2 }}>
             {getErrorMessage(error)}
           </Alert>
@@ -81,7 +128,7 @@ export function DeleteCoordinacionDialog({ row, onClose, onDeleted }: Props) {
             color="error"
             variant="contained"
             onClick={onConfirm}
-            disabled={deleting || !row?.detalleId}
+            disabled={deleting || !row?.detalleId || !motivoValido(motivo)}
             startIcon={deleting ? <CircularProgress size={14} /> : undefined}
           >
             {deleting ? 'Eliminando…' : 'Eliminar'}

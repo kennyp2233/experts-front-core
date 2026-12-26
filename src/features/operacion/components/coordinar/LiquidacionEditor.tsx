@@ -27,10 +27,11 @@ import {
   type ConceptoAerolineaCampo,
   type ParametrosCoordinacion,
   type ResumenLiquidacion,
+  type SugerenciasCobroCliente,
   type ValoresLiquidacion,
 } from '../../types/coordinacion';
-import { num, tarifa, usd } from '../../utils/formato';
-import { type LiquidacionForm, numero } from './formulario';
+import { formatoAwb, num, tarifa, usd } from '../../utils/formato';
+import { type LiquidacionForm, numero, texto } from './formulario';
 
 type Campo = keyof ValoresLiquidacion;
 
@@ -68,6 +69,10 @@ interface Props {
   clienteAuto: boolean;
   /** De qué guía de la marca salió la propuesta. */
   propuestaCliente?: { numeroGuia: string | null; fechaVuelo: string };
+  /** "Otros" y kilos de más que se cobraron en la última guía cortada del cliente: solo se informan. */
+  sugerencias?: SugerenciasCobroCliente;
+  /** La persona pulsó "Aplicar". */
+  onAplicarSugerencias: (cambios: LiquidacionForm) => void;
   /** Error del servidor sobre el peso cobrable (se muestra debajo del campo). */
   errorPesoCobrable?: string | null;
 }
@@ -114,6 +119,55 @@ const signo = (n: number | null | undefined, fmt: (x: number) => string) =>
   n === null || n === undefined || Math.abs(n) < 0.005 ? '' : `${n > 0 ? '+' : '−'}${fmt(Math.abs(n))}`;
 
 /**
+ * "En la guía … se cobró Otros = … y … kg más. Aplicar". Nada cambia hasta que
+ * se pulsa: el peso se suma al cobrable de esta guía, así que antes hay que tenerlo.
+ */
+function SugerenciaCobro({
+  s,
+  aerolinea,
+  cliente,
+  onAplicar,
+}: {
+  s: SugerenciasCobroCliente;
+  aerolinea: LiquidacionForm;
+  cliente: LiquidacionForm;
+  onAplicar: (cambios: LiquidacionForm) => void;
+}) {
+  const otros = s.otros || undefined;
+  const extra = s.pesoExtraKg || undefined;
+  if (!otros && !extra) return null;
+  const peso = numero(aerolinea.pesoCobrable);
+  const faltaPeso = extra !== undefined && peso === undefined;
+  const cambios: LiquidacionForm = {
+    ...(otros !== undefined ? { otros: texto(otros, 4) } : {}),
+    ...(extra !== undefined && peso !== undefined ? { pesoCobrable: texto(peso + extra, 4) } : {}),
+  };
+  const aplicada =
+    !faltaPeso && Object.entries(cambios).every(([k, v]) => numero(cliente[k as Campo] || aerolinea[k as Campo]) === numero(v));
+  return (
+    <Typography variant="caption" color="text.secondary" component="div">
+      En la guía {formatoAwb(s.deGuia)} del {formatDate(s.fecha)} se cobró{' '}
+      {[
+        otros !== undefined ? `Otros = ${num(otros)}` : null,
+        extra !== undefined ? `${num(Math.abs(extra))} kg ${extra > 0 ? 'más' : 'menos'}` : null,
+      ]
+        .filter(Boolean)
+        .join(' y ')}
+      .{' '}
+      {aplicada ? (
+        'Ya está así en esta guía.'
+      ) : faltaPeso ? (
+        'Escribe el peso cobrable para poder aplicarlo.'
+      ) : (
+        <Link component="button" type="button" variant="caption" onClick={() => onAplicar(cambios)}>
+          Aplicar
+        </Link>
+      )}
+    </Typography>
+  );
+}
+
+/**
  * Liquidación de la guía en dos columnas: lo que cobra la aerolínea (va en la
  * guía madre) y lo que se le cobra al cliente. La ganancia es la diferencia
  * (hoy no hay comisión: la aerolínea da p. ej. 3,00 el kilo y al cliente se le
@@ -138,6 +192,8 @@ export function LiquidacionEditor({
   handlingAuto,
   clienteAuto,
   propuestaCliente,
+  sugerencias,
+  onAplicarSugerencias,
   errorPesoCobrable,
 }: Props) {
   const [todosLosCargos, setTodosLosCargos] = useState(false);
@@ -256,6 +312,9 @@ export function LiquidacionEditor({
               {formatDate(propuestaCliente.fechaVuelo)}. Revisa sobre todo Transport, que varía.
             </Typography>
           )}
+          {conCliente && sugerencias && (
+            <SugerenciaCobro s={sugerencias} aerolinea={a} cliente={c} onAplicar={onAplicarSugerencias} />
+          )}
         </Box>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }}>
           <FormControlLabel
@@ -263,7 +322,7 @@ export function LiquidacionEditor({
             label={<Typography variant="body2">Corte extra (cobrar al cliente distinto)</Typography>}
           />
           {onSugerir && (
-            <Tooltip title="Vuelve a poner la tarifa y los cargos de la aerolínea">
+            <Tooltip title="Vuelve a poner la tarifa y los cargos de la aerolínea (F3)">
               <Button size="small" startIcon={<RecalcularIcon />} onClick={onSugerir}>
                 Recalcular
               </Button>

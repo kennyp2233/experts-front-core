@@ -11,6 +11,9 @@ import {
   DialogTitle,
   FormControlLabel,
   IconButton,
+  ListItemIcon,
+  ListItemText,
+  Menu,
   MenuItem,
   Paper,
   Stack,
@@ -25,14 +28,19 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import {
   Add as AddIcon,
+  CallSplit as RepartirIcon,
+  Check as MarcadoIcon,
   ContentCopy as DuplicarIcon,
   DeleteOutline as BorrarIcon,
+  MoreHoriz as MasIcon,
   Scale as BasculaIcon,
 } from '@mui/icons-material';
 import { formatDate, formatDateTime } from '@/shared/utils';
-import type { CoordinacionArmada, Opcion, ParametrosCoordinacion } from '../../types/coordinacion';
+import { useProductosFinca } from '../../hooks/useCoordinaciones';
+import type { AvisoDaeNoVigente, CoordinacionArmada, Opcion, ParametrosCoordinacion } from '../../types/coordinacion';
 import { num, plural } from '../../utils/formato';
 import { formatearDae, ID_CAMPO, LineaForm, numero, PATRON_DAE } from './formulario';
 import { OpcionAutocomplete } from './OpcionAutocomplete';
@@ -53,6 +61,15 @@ interface Props {
   errores: Set<string>;
   /** DAE vigente de cada finca según el registro de DAEs (para mostrarla como propuesta). */
   daesRegistro?: Record<number, { dae: string; hasta: string } | null>;
+  /** Líneas cuya DAE no está vigente en la fecha de vuelo, por `key` (aviso del servidor). */
+  avisosDae: ReadonlyMap<string, AvisoDaeNoVigente>;
+  /** Marca de la guía: la de las filas que no tienen una propia. */
+  idConsignatario: number | null;
+  /** Se ve la columna "Marca" (hay varias o se pidió). */
+  conMarca: boolean;
+  /** Muestra u oculta la columna; no llega si alguna fila tiene marca propia (no se puede ocultar). */
+  onVariasMarcas?: (ver: boolean) => void;
+  onRepartirFinca: () => void;
 }
 
 function Numero({
@@ -97,9 +114,29 @@ function Numero({
 }
 
 /** Número de guía hija que le toca a la fila (una guía hija por marca + finca + producto). */
-function guiaHijaDe(l: LineaForm, armada: CoordinacionArmada | undefined) {
+function guiaHijaDe(l: LineaForm, armada: CoordinacionArmada | undefined, idConsignatario: number | null) {
   if (!armada || l.idFinca === null) return undefined;
-  return armada.guiasHijas.find((g) => g.idFinca === l.idFinca && g.lineas.some((x) => x.idProducto === l.idProducto));
+  const marca = l.idConsignatario ?? idConsignatario;
+  return armada.guiasHijas.find(
+    (g) => g.idFinca === l.idFinca && g.idConsignatario === marca && g.lineas.some((x) => x.idProducto === l.idProducto),
+  );
+}
+
+/** Producto de la fila: primero los de la finca, después el resto. */
+function Producto({ l, error, onChange }: { l: LineaForm; error: boolean; onChange: (id: number | null) => void }) {
+  const deLaFinca = useProductosFinca(l.idFinca);
+  return (
+    <OpcionAutocomplete
+      id={ID_CAMPO.fila(l.key, 'producto')}
+      sinEtiqueta
+      tipo="productos"
+      label="Producto"
+      error={error}
+      value={l.idProducto}
+      primero={deLaFinca ? { titulo: 'De la finca', ids: deLaFinca, resto: 'Otros productos' } : undefined}
+      onChange={onChange}
+    />
+  );
 }
 
 /** "UTOPIA (web) · 12/10/2026 09:55": quién registró la línea. */
@@ -111,11 +148,28 @@ const textoRegistro = (r: NonNullable<LineaForm['registro']>) =>
  * producto, en el orden Fulls → Cajas → Kg → DAE → Nota. Fulls y cajas se
  * calculan entre sí, el peso se propone (en cursiva) y se corrige; una fila con
  * 0 y una nota es una novedad ("no llegó 1.5"). El sistema agrupa las filas en
- * guías hijas (una por marca + finca + producto).
+ * guías hijas (una por marca + finca + producto). La columna "Marca" va al
+ * final y solo se ve si la guía tiene más de una.
  */
-export function LineasEditor({ lineas, parametros, armada, onCambiar, onAgregar, onQuitar, onRepartirPeso, errores, daesRegistro }: Props) {
+export function LineasEditor({
+  lineas,
+  parametros,
+  armada,
+  onCambiar,
+  onAgregar,
+  onQuitar,
+  onRepartirPeso,
+  errores,
+  daesRegistro,
+  avisosDae,
+  idConsignatario,
+  conMarca,
+  onVariasMarcas,
+  onRepartirFinca,
+}: Props) {
   // Tipo de caja, tallos, valor, factura y medidas casi siempre son los sugeridos o no se usan.
   const [mas, setMas] = useState(false);
+  const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [bascula, setBascula] = useState<string | null>(null);
   const [errorBascula, setErrorBascula] = useState<string | null>(null);
   const tot = lineas.reduce(
@@ -162,11 +216,43 @@ export function LineasEditor({ lineas, parametros, armada, onCambiar, onAgregar,
             {parametros?.lineas.kgPorCaja ?? 22} kg por full). Una fila en 0 con nota es una novedad.
           </Typography>
         </Box>
-        <FormControlLabel
-          sx={{ flexShrink: 0 }}
-          control={<Switch size="small" checked={mas} onChange={(e) => setMas(e.target.checked)} />}
-          label={<Typography variant="body2">Caja, tallos, valor, factura y medidas</Typography>}
-        />
+        <Stack direction="row" alignItems="center" sx={{ flexShrink: 0 }}>
+          <FormControlLabel
+            control={<Switch size="small" checked={mas} onChange={(e) => setMas(e.target.checked)} />}
+            label={<Typography variant="body2">Caja, tallos, valor, factura y medidas</Typography>}
+          />
+          <Tooltip title="Más acciones">
+            <IconButton size="small" aria-label="Más acciones del detalle" onClick={(e) => setMenu(e.currentTarget)}>
+              <MasIcon />
+            </IconButton>
+          </Tooltip>
+          <Menu anchorEl={menu} open={menu !== null} onClose={() => setMenu(null)}>
+            <MenuItem
+              disabled={!onVariasMarcas}
+              onClick={() => {
+                setMenu(null);
+                onVariasMarcas?.(!conMarca);
+              }}
+            >
+              <ListItemIcon>{conMarca && <MarcadoIcon fontSize="small" />}</ListItemIcon>
+              <ListItemText
+                primary="Varias marcas"
+                secondary={onVariasMarcas ? 'Elegir la marca de cada fila' : 'Hay filas con otra marca'}
+              />
+            </MenuItem>
+            <MenuItem
+              onClick={() => {
+                setMenu(null);
+                onRepartirFinca();
+              }}
+            >
+              <ListItemIcon>
+                <RepartirIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText primary="Repartir entre varias guías" secondary="Una finca en varias guías abiertas del cliente" />
+            </MenuItem>
+          </Menu>
+        </Stack>
       </Stack>
 
       <TableContainer sx={{ mx: -2, px: 2, width: 'calc(100% + 32px)' }}>
@@ -179,7 +265,7 @@ export function LineasEditor({ lineas, parametros, armada, onCambiar, onAgregar,
             '& .MuiOutlinedInput-input': { px: 1 },
             tableLayout: 'fixed',
             // Debajo de este ancho se desplaza; a 1366 entra con el menú plegado.
-            minWidth: mas ? 1400 : 940,
+            minWidth: (mas ? 1400 : 940) + (conMarca ? 220 : 0),
           }}
         >
           {/* Anchos fijos: la finca se lleva el espacio que sobra. */}
@@ -198,6 +284,7 @@ export function LineasEditor({ lineas, parametros, armada, onCambiar, onAgregar,
             {mas && <col style={{ width: 96 }} />}
             {mas && <col style={{ width: 170 }} />}
             <col style={{ width: 88 }} />
+            {conMarca && <col style={{ width: 220 }} />}
             <col style={{ width: 72 }} />
           </colgroup>
           <TableHead>
@@ -216,6 +303,7 @@ export function LineasEditor({ lineas, parametros, armada, onCambiar, onAgregar,
               {mas && <TableCell>Factura</TableCell>}
               {mas && <TableCell>Medidas cm (L × A × H)</TableCell>}
               <TableCell>Guía hija</TableCell>
+              {conMarca && <TableCell>Marca</TableCell>}
               <TableCell />
             </TableRow>
           </TableHead>
@@ -227,10 +315,21 @@ export function LineasEditor({ lineas, parametros, armada, onCambiar, onAgregar,
               const daeDelRegistro = l.auto.dae && registro && registro.dae === l.dae ? registro : null;
               // Se buscó y el registro no tiene DAE vigente para la fecha y el destino (el viejo la pintaba de rojo).
               const sinVigente = l.auto.dae && !!l.idFinca && registro === null && !!l.dae.trim();
-              const gh = guiaHijaDe(l, armada);
+              // Avisó el servidor: la DAE escrita no cubre la fecha de vuelo.
+              const aviso = avisosDae.get(l.key);
+              const vencida = sinVigente || !!aviso;
+              const gh = guiaHijaDe(l, armada, idConsignatario);
               const novedad = numero(l.cajas) === 0 && !!l.nota.trim();
               return (
-                <TableRow key={l.key} sx={{ verticalAlign: 'top', bgcolor: novedad ? 'action.hover' : undefined }}>
+                <TableRow
+                  key={l.key}
+                  data-linea={l.key}
+                  sx={{
+                    verticalAlign: 'top',
+                    // En amarillo, como en el viejo, las que no tienen DAE vigente para el vuelo.
+                    bgcolor: vencida ? (t) => alpha(t.palette.warning.main, 0.18) : novedad ? 'action.hover' : undefined,
+                  }}
+                >
                   <TableCell sx={{ pt: 1.5 }}>
                     <Typography variant="caption" color="text.secondary">
                       {i + 1}
@@ -249,13 +348,9 @@ export function LineasEditor({ lineas, parametros, armada, onCambiar, onAgregar,
                     />
                   </TableCell>
                   <TableCell>
-                    <OpcionAutocomplete
-                      id={ID_CAMPO.fila(l.key, 'producto')}
-                      sinEtiqueta
-                      tipo="productos"
-                      label="Producto"
+                    <Producto
+                      l={l}
                       error={errores.has(ID_CAMPO.fila(l.key, 'producto'))}
-                      value={l.idProducto}
                       onChange={(id) => onCambiar(l.key, { idProducto: id })}
                     />
                   </TableCell>
@@ -291,21 +386,37 @@ export function LineasEditor({ lineas, parametros, armada, onCambiar, onAgregar,
                       onChange={(e) =>
                         onCambiar(l.key, { dae: formatearDae(e.target.value, l.dae), auto: { ...l.auto, dae: false } })
                       }
+                      onKeyDown={(e) => {
+                        // F2: la DAE de la fila anterior.
+                        if (e.key !== 'F2' || !lineas[i - 1]?.dae.trim()) return;
+                        e.preventDefault();
+                        onCambiar(l.key, { dae: lineas[i - 1].dae, auto: { ...l.auto, dae: false } });
+                      }}
                       error={daeMal || errores.has(ID_CAMPO.fila(l.key, 'dae'))}
-                      helperText={daeMal ? 'Formato 055-AAAA-40-XXXXXXXX' : sinVigente ? 'Sin DAE vigente para el vuelo' : undefined}
+                      helperText={
+                        daeMal
+                          ? 'Formato 055-AAAA-40-XXXXXXXX'
+                          : sinVigente
+                            ? 'Sin DAE vigente para el vuelo'
+                            : aviso
+                              ? 'No vigente para el vuelo'
+                              : undefined
+                      }
                       title={
                         daeDelRegistro
                           ? `Del registro de DAEs de la finca, vigente hasta ${formatDate(daeDelRegistro.hasta)}. Escríbela para cambiarla.`
-                          : undefined
+                          : aviso?.sugerida
+                            ? `La vigente de la finca es ${aviso.sugerida}.`
+                            : 'F2 copia la DAE de la fila anterior'
                       }
                       slotProps={{
                         htmlInput: { 'aria-label': 'DAE', spellCheck: false, inputMode: 'numeric' },
-                        formHelperText: { sx: { mx: 0.5, whiteSpace: 'nowrap', color: sinVigente && !daeMal ? 'warning.dark' : undefined } },
+                        formHelperText: { sx: { mx: 0.5, whiteSpace: 'nowrap', color: vencida && !daeMal ? 'warning.dark' : undefined } },
                       }}
                       fullWidth
                       sx={{
                         '& input': { fontVariantNumeric: 'tabular-nums', fontStyle: daeDelRegistro ? 'italic' : undefined },
-                        ...(sinVigente && !daeMal ? { '& .MuiOutlinedInput-notchedOutline': { borderColor: 'warning.main' } } : {}),
+                        ...(vencida && !daeMal ? { '& .MuiOutlinedInput-notchedOutline': { borderColor: 'warning.main' } } : {}),
                       }}
                     />
                   </TableCell>
@@ -394,6 +505,18 @@ export function LineasEditor({ lineas, parametros, armada, onCambiar, onAgregar,
                       </Tooltip>
                     ) : null}
                   </TableCell>
+                  {conMarca && (
+                    <TableCell>
+                      <OpcionAutocomplete
+                        sinEtiqueta
+                        tipo="consignatarios"
+                        label="Marca"
+                        value={l.idConsignatario ?? idConsignatario}
+                        // La misma de la guía no se guarda como propia: así la sigue si cambia la cabecera.
+                        onChange={(id) => onCambiar(l.key, { idConsignatario: id === idConsignatario ? null : id })}
+                      />
+                    </TableCell>
+                  )}
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>
                     <Tooltip title="Duplicar fila">
                       <IconButton size="small" onClick={() => onAgregar(l.key)} aria-label="Duplicar fila">
@@ -434,7 +557,7 @@ export function LineasEditor({ lineas, parametros, armada, onCambiar, onAgregar,
               {mas && <TableCell align="right" sx={totalCelda}>{num(tot.valor)}</TableCell>}
               {mas && <TableCell />}
               {mas && <TableCell />}
-              <TableCell colSpan={2}>
+              <TableCell colSpan={conMarca ? 3 : 2}>
                 {armada && (
                   <Typography variant="body2" fontWeight={600}>
                     {plural(armada.guiasHijas.length, 'guía hija', 'guías hijas')}

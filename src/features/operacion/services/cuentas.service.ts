@@ -1,12 +1,9 @@
 import api from '@/shared/services/api';
 import type {
-  DaeFiltros,
-  DaeRegistro,
   EstadoCorte,
   EstadoCuenta,
   FiltrosCuentas,
   LiquidacionGuia,
-  NuevaDae,
   Ventas,
 } from '../types/cuentas';
 
@@ -52,17 +49,6 @@ export const cuentasService = {
 
   liquidacionGuia: async (id: number): Promise<LiquidacionGuia> =>
     (await api.get(`/operacion/cuentas/guias/${id}`)).data,
-
-  // ----- DAEs (oficina) -----
-
-  listarDaes: async (f: DaeFiltros): Promise<DaeRegistro[]> =>
-    (await api.get('/operacion/daes', { params: params(f) })).data,
-
-  crearDae: async (dto: NuevaDae): Promise<{ id: number }> => (await api.post('/operacion/daes', dto)).data,
-
-  quitarDae: async (id: number): Promise<void> => {
-    await api.delete(`/operacion/daes/${id}`);
-  },
 
   // ----- Corte definitivo -----
 
