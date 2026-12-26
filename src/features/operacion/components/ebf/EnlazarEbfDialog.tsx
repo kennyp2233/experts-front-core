@@ -16,6 +16,7 @@ import {
   createFilterOptions,
 } from '@mui/material';
 import { useToast } from '@/shared/providers';
+import { mensajeEbf } from '@/features/ebf/utils/errores';
 import { getErrorMessage } from '@/shared/utils';
 import { ebfService } from '../../services/ebf.service';
 import type { OpcionEbf, TipoEquivalenciaEbf } from '../../types/ebf';
@@ -65,7 +66,7 @@ export function EnlazarEbfDialog({
         setOpciones(o);
         if (sugerencia) setValor(o.find((x) => x.label.toUpperCase() === sugerencia.toUpperCase()) ?? sugerencia);
       })
-      .catch((e) => vivo && setError(getErrorMessage(e, 'No se pudieron leer las opciones de EBF.')));
+      .catch((e) => vivo && setError(mensajeEbf(e)));
     return () => {
       vivo = false;
     };

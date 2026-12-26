@@ -3,10 +3,11 @@
 import { Box, IconButton, Tooltip, Typography } from '@mui/material';
 import { ContentCopy as CopiarIcon } from '@mui/icons-material';
 import { useToast } from '@/shared/providers';
-import { formatDate } from '@/shared/utils';
+import { formatDate, formatDateTime } from '@/shared/utils';
 import type { CoordinacionDetalle } from '../../types/coordinacion';
 import { formatoAwb, kg, nombreCorto, textoIngreso } from '../../utils/formato';
 import { type CampoFicha, FichaCampos } from '../FichaCampos';
+import { BitacoraPanel } from './BitacoraPanel';
 
 const nums = { fontVariantNumeric: 'tabular-nums' } as const;
 
@@ -14,7 +15,8 @@ const nums = { fontVariantNumeric: 'tabular-nums' } as const;
  * La cabecera del documento como en la ventana vieja: los mismos campos, en
  * dos columnas y en el mismo orden (Consignatario · Embarcador · Aerolínea ·
  * Número Guía · Tipo Embarque · Referencia | Agencia IATA · Destino · Fecha
- * Vuelo · Manifiesto…), y la nota a todo el ancho al pie.
+ * Vuelo · Manifiesto…), y la nota a todo el ancho al pie. Al final, si está
+ * cortada, quién la cortó; debajo, el historial.
  */
 export function FichaCoordinacion({ c }: { c: CoordinacionDetalle }) {
   const toast = useToast();
@@ -69,6 +71,14 @@ export function FichaCoordinacion({ c }: { c: CoordinacionDetalle }) {
     ['Peso cobrable', c.pesoCobrable !== null ? `${kg(c.pesoCobrable)}${cobrableCliente}` : null],
     ['Pago', c.pago === 'COLLECT' ? 'Collect' : 'Prepaid'],
   ];
+  if (c.estado === 'CORTADO' && (c.cortadoPor || c.cortadoEn)) {
+    derecha.push(['Cortada por', [c.cortadoPor, c.cortadoEn && `el ${formatDateTime(c.cortadoEn)}`].filter(Boolean).join(' ')]);
+  }
 
-  return <FichaCampos izquierda={izquierda} derecha={derecha} nota={c.nota} />;
+  return (
+    <>
+      <FichaCampos izquierda={izquierda} derecha={derecha} nota={c.nota} />
+      <BitacoraPanel c={c} />
+    </>
+  );
 }

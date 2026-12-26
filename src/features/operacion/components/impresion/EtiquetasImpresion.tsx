@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import useSWR from 'swr';
 import { ToggleButton, ToggleButtonGroup } from '@mui/material';
 import api from '@/shared/services/api';
-import { HojaImpresion } from './BarraImpresion';
+import { HojaImpresion, tituloConGuia } from './BarraImpresion';
 
 /** `GET /operacion/coordinaciones/:id/etiquetas` (los campos de tv_Etiquetas del viejo). */
 interface Etiquetas {
@@ -36,7 +36,7 @@ const CSS = (tamano: Tamano) => `
   color: #000; padding: 3mm; font: 9pt Arial, Helvetica, sans-serif; display: flex; flex-direction: column;
   box-shadow: 0 1px 4px rgba(0,0,0,.25); break-inside: avoid; page-break-inside: avoid; overflow: hidden; }
 .et * { box-sizing: border-box; }
-.et .marco { flex: 1; display: flex; flex-direction: column; border: 0.4mm solid #000; }
+.et .marco { flex: 1; display: flex; flex-direction: column; border: 0.6mm solid #000; }
 .et .f { flex: 1 1 auto; display: flex; border-bottom: 0.3mm solid #000; }
 .et .f:last-child { border-bottom: none; }
 .et .c { flex: 1; padding: 0.8mm 1.5mm; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
@@ -45,12 +45,16 @@ const CSS = (tamano: Tamano) => `
 .et .k { font-size: 6.5pt; font-weight: 700; text-transform: uppercase; }
 .et .v { font-weight: 700; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .et .m { font-size: 12pt; }
+.et .t { font-size: 15pt; }
 .et .l { font-size: 17pt; line-height: 1.05; }
 .et .xl { font-size: 24pt; line-height: 1; }
 .et .xxl { font-size: 32pt; line-height: 1; }
 .et .envuelve { white-space: normal; line-height: 1.15; }
-.et .chico { font-size: 6pt; line-height: 1.25; color: #000; }
+.et .chico { font-size: 6pt; line-height: 1.25; }
 .et .centro { text-align: center; }
+/* Franjas negras de las plantillas (el nombre de arriba y el bloque de abajo): se imprimen aunque el navegador quite los fondos. */
+.et .negro { background: #000; color: #fff; text-align: center; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.et .negro .chico { font-weight: 700; }
 @media print {
   .et { box-shadow: none; ${tamano === 'termica' ? 'break-after: page; page-break-after: always;' : ''} }
   .et-lista { gap: ${tamano === 'a4' ? '4mm' : '0'}; }
@@ -98,6 +102,8 @@ export function EtiquetasImpresion({ id }: { id: number }) {
   return (
     <HojaImpresion
       titulo={`Etiquetas${d ? ` · guía ${d.awb} · ${etiquetas.length} ${etiquetas.length === 1 ? 'etiqueta' : 'etiquetas'}` : ''}`}
+      tituloPestana={tituloConGuia('Etiquetas', d?.awb)}
+      volverA={`/operacion/coordinaciones/${id}`}
       opciones={
         <>
           <ToggleButtonGroup exclusive value={modo} onChange={(_, v: Modo | null) => v && setModo(v)} aria-label="Cuántas etiquetas">
@@ -122,7 +128,7 @@ export function EtiquetasImpresion({ id }: { id: number }) {
       css={CSS(tamano)}
       clase="et"
     >
-      {d && (
+      {d && etiquetas.length > 0 && (
         <div className="et-lista">
           {etiquetas.map((e, i) => {
             const [deArriba, deAbajo] = arriba === 'embarcador' ? [d.shipper, d.aerolinea] : [d.aerolinea, d.shipper];
@@ -131,7 +137,7 @@ export function EtiquetasImpresion({ id }: { id: number }) {
                 <div className="marco">
                   <div className="f">
                     <div className="c cuarto v l centro">{d.aerolineaCodigo}</div>
-                    <div className="c v m envuelve">{deArriba}</div>
+                    <div className={`c v ${deArriba.length > 24 ? 'm' : 't'} envuelve negro`}>{deArriba}</div>
                   </div>
                   <div className="f">
                     <div className="c">
@@ -175,11 +181,11 @@ export function EtiquetasImpresion({ id }: { id: number }) {
                   <div className="f">
                     <div className="c">
                       <div className="k">Remarks:</div>
-                      <div className="v m envuelve">{d.marca}</div>
+                      <div className="v m envuelve centro">{d.marca}</div>
                     </div>
                   </div>
                   <div className="f">
-                    <div className="c">
+                    <div className="c negro">
                       <div className="v m envuelve">{deAbajo}</div>
                       <div className="chico">{[d.agente, ...(d.contacto ?? [])].filter(Boolean).join(' · ')}</div>
                     </div>

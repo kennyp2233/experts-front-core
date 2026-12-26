@@ -12,3 +12,6 @@ export * from './DataTable';
 export * from './AppPage';
 export * from './MarcaExperts';
 export * from './PortalShell';
+
+export * from './CampoFecha';
+export * from './useConfirmarDescarte';

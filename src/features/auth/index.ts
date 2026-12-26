@@ -12,7 +12,6 @@ export {
   AuthProvider,
   useUser,
   useLogin,
-  useRegister,
   useLogout,
   use2FA,
   useEnable2FA,

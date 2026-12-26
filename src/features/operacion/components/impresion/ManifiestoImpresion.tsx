@@ -17,6 +17,7 @@ import {
 import { Print as ImprimirIcon } from '@mui/icons-material';
 import api from '@/shared/services/api';
 import { getErrorMessage } from '@/shared/utils';
+import { BotonCerrar, tituloConGuia, useTituloPestana } from './BarraImpresion';
 import { CSS_MANIFIESTO_LAN, ManifiestoLan } from './ManifiestoLanImpresion';
 
 /** Lo que usa el manifiesto de `GET /operacion/coordinaciones/:id/guias-hijas/impresion`. */
@@ -86,7 +87,8 @@ const CSS = `
   body * { visibility: hidden; }
   .man-hojas, .man-hojas * { visibility: visible; }
   .man-hojas { padding: 0; display: block; }
-  .man { box-shadow: none; width: auto; padding: 0; }
+  /* Medio milímetro libre a la derecha: una tabla del ancho exacto de la hoja puede perder ese borde. */
+  .man { box-shadow: none; width: auto; padding: 0 0.5mm 0 0; }
   .no-imprimir { display: none !important; }
   .man-raiz { min-height: 0 !important; background: #fff !important; }
 }
@@ -150,7 +152,7 @@ function Manifiesto({ d }: { d: DatosManifiesto }) {
               <td className="n">{nf.format(g.kg)}</td>
               <td className="n">{nf2.format(g.fulls)}</td>
               <td>{g.dae ?? ''}</td>
-              <td className="chico">{g.productos.join(', ')}</td>
+              <td>{g.productos.join(', ')}</td>
             </tr>
           ))}
           <tr className="total">
@@ -174,9 +176,10 @@ function Manifiesto({ d }: { d: DatosManifiesto }) {
  * piezas, kilos, fulls, DAE y productos, y los totales.
  */
 export function ManifiestoImpresion({ id }: { id: number }) {
-  const { data, error, isLoading } = useSWR<DatosManifiesto>(['operacion/impresion-hijas', id, undefined], async () =>
+  const { data, error, isLoading } = useSWR<DatosManifiesto>(['operacion/impresion-hijas', id, undefined, undefined], async () =>
     (await api.get(`/operacion/coordinaciones/${id}/guias-hijas/impresion`)).data,
   );
+  useTituloPestana(tituloConGuia('Manifiesto', data?.mawb));
   // Formato: el que corresponde a la aerolínea (LAN → "Formato LAN"), salvo que se elija otro.
   const [elegido, setElegido] = useState<Formato | null>(null);
   const [conDatos, setConDatos] = useState(false);
@@ -187,6 +190,8 @@ export function ManifiestoImpresion({ id }: { id: number }) {
     async () => (await api.get(`/operacion/coordinaciones/${id}/guia-madre/impresion`)).data,
     { revalidateOnFocus: false },
   );
+  // Sin esperar al shipper, la columna SHIPPER MASTER saldría vacía.
+  const esperaShipper = formato === 'lan' && !madre && !errorMadre;
 
   return (
     <Box className="man-raiz" sx={{ bgcolor: '#e5e7eb', minHeight: '100vh' }}>
@@ -213,10 +218,10 @@ export function ManifiestoImpresion({ id }: { id: number }) {
             label="Con datos (shipper / consignee)"
           />
         )}
-        <Button variant="contained" startIcon={<ImprimirIcon />} disabled={!data} onClick={() => window.print()}>
+        <Button variant="contained" startIcon={<ImprimirIcon />} disabled={!data || esperaShipper} onClick={() => window.print()}>
           Imprimir
         </Button>
-        <Button onClick={() => window.close()}>Cerrar</Button>
+        <BotonCerrar volverA={`/operacion/coordinaciones/${id}`} />
       </Stack>
       {formato === 'lan' && errorMadre && (
         <Alert severity="warning" sx={{ m: 3, mb: 0 }} className="no-imprimir">
@@ -228,7 +233,7 @@ export function ManifiestoImpresion({ id }: { id: number }) {
           {getErrorMessage(error, 'No se pudo armar el manifiesto.')}
         </Alert>
       )}
-      {isLoading && <CircularProgress sx={{ m: 4 }} />}
+      {(isLoading || esperaShipper) && <CircularProgress sx={{ m: 4 }} />}
       {data && (
         <div className="man-hojas">
           {formato === 'lan' ? <ManifiestoLan d={data} shipper={madre?.shipper ?? null} conDatos={conDatos} /> : <Manifiesto d={data} />}

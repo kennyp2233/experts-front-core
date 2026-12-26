@@ -3,14 +3,6 @@ export interface LoginRequest {
   password: string;
 }
 
-export interface RegisterRequest {
-  email: string;
-  username: string;
-  password: string;
-  firstName: string;
-  lastName: string;
-}
-
 export interface AuthResponse {
   user: {
     id: string;

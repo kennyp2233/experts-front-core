@@ -34,6 +34,7 @@ import {
   DeleteOutline as AnularIcon,
   Edit as ModificarIcon,
   MoreVert as AccionesIcon,
+  PrintOutlined as ImprimirIcon,
 } from '@mui/icons-material';
 import { AppPage, VolverLink } from '@/shared/components/ui';
 import { useToast } from '@/shared/providers';
@@ -211,24 +212,29 @@ export function IngresoGuiasDetallePage({ id }: { id: number }) {
         </>
       }
       actions={
-        i.editable && i.estado !== 'ANULADO' ? (
-          <>
-            <Tooltip title={puedeAnular ? '' : 'No se anula: tiene guías usadas (coordinadas o prestadas).'}>
-              <span>
-                <Button variant="outlined" color="error" startIcon={<AnularIcon />} disabled={!puedeAnular} onClick={() => setAnulando(true)}>
-                  Anular
-                </Button>
-              </span>
-            </Tooltip>
-            <Tooltip title={puedeModificar ? '' : 'Un ingreso usado (todas sus guías ya se usaron) no se modifica.'}>
-              <span>
-                <Button variant="outlined" startIcon={<ModificarIcon />} disabled={!puedeModificar} onClick={() => setModificando(true)}>
-                  Modificar
-                </Button>
-              </span>
-            </Tooltip>
-          </>
-        ) : undefined
+        <>
+          <Button component={Link} href={`/imprimir/guias/ingresos/${i.id}`} target="_blank" color="inherit" startIcon={<ImprimirIcon />}>
+            Imprimir
+          </Button>
+          {i.editable && i.estado !== 'ANULADO' && (
+            <>
+              <Tooltip title={puedeAnular ? '' : 'No se anula: tiene guías usadas (coordinadas o prestadas).'}>
+                <span>
+                  <Button variant="outlined" color="error" startIcon={<AnularIcon />} disabled={!puedeAnular} onClick={() => setAnulando(true)}>
+                    Anular
+                  </Button>
+                </span>
+              </Tooltip>
+              <Tooltip title={puedeModificar ? '' : 'Un ingreso usado (todas sus guías ya se usaron) no se modifica.'}>
+                <span>
+                  <Button variant="outlined" startIcon={<ModificarIcon />} disabled={!puedeModificar} onClick={() => setModificando(true)}>
+                    Modificar
+                  </Button>
+                </span>
+              </Tooltip>
+            </>
+          )}
+        </>
       }
     >
       {!i.verificado && i.estado !== 'ANULADO' && i.estadoCalculado && (

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type ChangeEvent, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useMemo, useState, type ChangeEvent, type CSSProperties, type ReactNode } from 'react';
 import useSWR from 'swr';
 import {
   Alert,
@@ -20,11 +20,13 @@ import {
 import { Print as ImprimirIcon } from '@mui/icons-material';
 import api from '@/shared/services/api';
 import { getErrorMessage } from '@/shared/utils';
+import { BotonCerrar, EnLoteContext, tituloConGuia, useTituloPestana } from './BarraImpresion';
 import { CELDAS_FINCAS, plantillaGuia, type CeldaGeometria, type PapelGuia, type PlantillaGuia } from './geometriaGuiaMadre';
 
 type Valores = 'aerolinea' | 'cliente';
 type Formato = 'blanca' | 'papel';
-type Papel = PapelGuia;
+/** El papel de las plantillas más el Legal, que es el de las de KLM, Qatar y Turkish (se elige a mano). */
+type Papel = PapelGuia | 'legal';
 
 /** Respuesta de `GET /operacion/coordinaciones/:id/guia-madre/impresion` (ya formateada en el back). */
 interface ImpresionGuiaMadre {
@@ -92,6 +94,7 @@ interface Opciones {
 const PAPELES: Record<Papel, { nombre: string; w: number; h: number }> = {
   carta: { nombre: 'Carta (216 × 279)', w: 215.9, h: 279.4 },
   oficio: { nombre: 'Oficio (216 × 330)', w: 215.9, h: 330.2 },
+  legal: { nombre: 'Legal (216 × 356)', w: 215.9, h: 355.6 },
   a4: { nombre: 'A4 (210 × 297)', w: 210, h: 297 },
 };
 
@@ -329,7 +332,10 @@ function HojaPapel({ d, op, perfil, cuadricula }: { d: ImpresionGuiaMadre; op: O
   const limite = (x: number, y: number) => {
     let fin = papel.w - 2;
     for (const o of celdas) if (Math.abs(o.g[1] - y) < 0.3 && o.g[0] > x + 0.1 && o.g[0] < fin) fin = o.g[0];
-    if (cuadro && x < cuadro.x && y >= cuadro.y - 0.1 && y < cuadro.y + cuadro.h) fin = Math.min(fin, cuadro.x);
+    // El casillero de la aerolínea se respeta aunque su cuadro no se imprima (en la plantilla corta el texto).
+    // GMDefault no trae cuadro: vale la columna N, donde empieza ese casillero, para que la dirección no se salga de la hoja.
+    const caja = spec.cuadro ?? { x: geo.N23[0], y: geo.B7[1], h: geo.B11[1] + geo.B11[3] - geo.B7[1] };
+    if (caja && x < caja.x && y >= caja.y - 0.1 && y < caja.y + caja.h) fin = Math.min(fin, caja.x);
     return Math.max(fin - x - 0.3, 4);
   };
 
@@ -394,19 +400,19 @@ function HojaBlanca({ d, op }: { d: ImpresionGuiaMadre; op: Opciones }) {
       </div>
 
       {/* Shipper | emisor */}
-      <div className="r" style={{ gridTemplateColumns: `${izq} 1fr`, height: '28mm' }}>
+      <div className="r" style={{ gridTemplateColumns: `${izq} 1fr`, minHeight: '28mm' }}>
         <Caja l={<><span>Shipper&apos;s Name and Address</span><span>Shipper&apos;s Account Number</span></>} className="dos-rotulos">
           <div className="v bloque">{d.shipper.filter(Boolean).join('\n')}</div>
         </Caja>
-        <Caja>
+        <Caja className="abajo">
           <span className="l">Not Negotiable</span>
           <div className="titulo">Air Waybill</div>
           <span className="l">Issued by</span>
           <div className="emisor">{d.aerolinea.nombre}</div>
-          <div className="v" style={{ fontSize: '7.5pt' }}>
+          <div className="v direccion">
             {[d.aerolinea.ruc ? `RUC: ${d.aerolinea.ruc}` : '', d.aerolinea.direccion.join(' ')].filter(Boolean).join('\n')}
           </div>
-          <span className="l fino">Copies 1, 2 and 3 of this Air Waybill are originals and have the same validity.</span>
+          <span className="l fino al-pie">Copies 1, 2 and 3 of this Air Waybill are originals and have the same validity.</span>
         </Caja>
       </div>
 
@@ -482,7 +488,7 @@ function HojaBlanca({ d, op }: { d: ImpresionGuiaMadre; op: Opciones }) {
         <Caja l="Requested Flight / Date"><div className="v">{[d.vuelo, d.fecha].filter(Boolean).join(' / ')}</div></Caja>
         <Caja l="Amount of Insurance" className="centro"><div className="v">NIL</div></Caja>
         <Caja>
-          <span className="l fino">
+          <span className="l fino seguro">
             INSURANCE - If carrier offers insurance, and such insurance is requested in accordance with the conditions
             thereof, indicate amount to be insured in figures in box marked &quot;Amount of Insurance&quot;.
           </span>
@@ -618,20 +624,23 @@ const CSS = `
   font: 8.5pt Arial, Helvetica, sans-serif; display: flex; flex-direction: column; overflow: hidden;
   box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 .awb * { box-sizing: border-box; }
-.awb .r { display: grid; border-bottom: 0.3mm solid #000; flex: none; }
+.awb .r { display: grid; grid-template-rows: minmax(0, 1fr); border-bottom: 0.3mm solid #000; flex: none; }
 .awb .sub { display: grid; border-top: 0.3mm solid #000; border-right: 0.3mm solid #000; }
 .awb .c { border-right: 0.3mm solid #000; padding: 0.7mm 1.2mm; min-width: 0; overflow: hidden; }
 .awb .r > .c:last-child, .awb .sub > .c:last-child { border-right: none; }
 .awb .l { font-size: 6pt; font-style: italic; display: block; margin-bottom: 0.4mm; line-height: 1.1; }
 .awb .dos-rotulos > .l { display: flex; justify-content: space-between; gap: 2mm; }
 .awb .l.fino { font-size: 5.5pt; font-style: normal; }
+.awb .l.seguro { font-size: 5pt; line-height: 1.05; margin: 0; }
+.awb .l.al-pie { margin: auto 0 0; padding-top: 0.3mm; }
 .awb .v { font-weight: 700; text-transform: uppercase; line-height: 1.2; white-space: pre-line; }
 .awb .v.bloque { font-size: 8pt; line-height: 1.15; }
+.awb .v.direccion { font-size: 7pt; line-height: 1.15; }
 .awb .angosta { padding: 0.7mm 0.4mm; }
 .awb .angosta .l { font-size: 5.5pt; }
 .awb .grande { font-size: 13pt; font-weight: 700; align-self: center; }
-.awb .titulo { font-size: 14pt; font-weight: 700; font-style: italic; }
-.awb .emisor { font-size: 12pt; font-weight: 700; text-transform: uppercase; }
+.awb .titulo { line-height: 1.05; font-size: 14pt; font-weight: 700; font-style: italic; }
+.awb .emisor { line-height: 1.1; font-size: 12pt; font-weight: 700; text-transform: uppercase; }
 .awb .centro { text-align: center; }
 .awb .der { text-align: right; }
 .awb .abajo { display: flex; flex-direction: column; }
@@ -666,10 +675,12 @@ const CSS = `
  * (también en pre-corte). Dos formatos: hoja blanca (formulario IATA
  * completo) o papel de guía preimpreso (solo los datos, en las posiciones de
  * la plantilla GM*.xlt de la aerolínea, con corrimiento calibrable por
- * aerolínea y guardado en este navegador).
+ * aerolínea y guardado en este navegador). `formatoInicial` es el que se ve al
+ * abrir. En lote va siempre en hoja blanca y sin la barra.
  */
-export function GuiaMadreImpresion({ id }: { id: number }) {
-  const [formato, setFormato] = useState<Formato>('blanca');
+export function GuiaMadreImpresion({ id, formatoInicial = 'blanca' }: { id: number; formatoInicial?: Formato }) {
+  const enLote = useContext(EnLoteContext) !== null;
+  const [formato, setFormato] = useState<Formato>(formatoInicial);
   const [valores, setValores] = useState<Valores>('aerolinea');
   const [fincas, setFincas] = useState(true);
   const [codigos, setCodigos] = useState(false);
@@ -681,6 +692,8 @@ export function GuiaMadreImpresion({ id }: { id: number }) {
     async () => (await api.get(`/operacion/coordinaciones/${id}/guia-madre/impresion`, { params: { valores } })).data,
     { keepPreviousData: true, revalidateOnFocus: false },
   );
+
+  useTituloPestana(tituloConGuia('Guía madre', d?.numero));
 
   const clave = d ? clavePerfil(d) : '';
   const guardado = useMemo(() => (d ? leerPerfil(clavePerfil(d), perfilDefecto(d)) : null), [d]);
@@ -708,7 +721,7 @@ export function GuiaMadreImpresion({ id }: { id: number }) {
       <style>{CSS + pagina}</style>
       <Box
         className="no-imprimir"
-        sx={{ position: 'sticky', top: 0, zIndex: 1, bgcolor: 'background.paper', px: 3, py: 1.5, borderBottom: 1, borderColor: 'divider' }}
+        sx={{ display: enLote ? 'none' : undefined, position: 'sticky', top: 0, zIndex: 1, bgcolor: 'background.paper', px: 3, py: 1.5, borderBottom: 1, borderColor: 'divider' }}
       >
         <Stack direction="row" spacing={2} alignItems="center">
           <Typography variant="h6" component="div" sx={{ flex: 1 }}>
@@ -719,7 +732,7 @@ export function GuiaMadreImpresion({ id }: { id: number }) {
           <Button variant="contained" startIcon={<ImprimirIcon />} disabled={!d} onClick={() => window.print()}>
             Imprimir
           </Button>
-          <Button onClick={() => window.close()}>Cerrar</Button>
+          <BotonCerrar volverA={`/operacion/coordinaciones/${id}`} />
         </Stack>
         {d && perfil && (
           <Stack direction="row" spacing={2} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mt: 1.5 }}>

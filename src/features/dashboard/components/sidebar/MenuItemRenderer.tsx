@@ -3,6 +3,7 @@
 import { Box, ListItem, ListItemButton, ListItemIcon, ListItemText, Collapse, List, Tooltip } from '@mui/material';
 import { ExpandLess as ExpandLessIcon, ExpandMore as ExpandMoreIcon } from '@mui/icons-material';
 import Link from 'next/link';
+import type { Theme } from '@mui/material/styles';
 import type { MenuItem, MenuItemContextValue } from './types';
 import { canSeeMenuItem } from './menu.utils';
 
@@ -17,14 +18,15 @@ interface MenuItemRendererProps {
   colapsado?: boolean;
 }
 
-// Ítems compactos (36 px) para que el menú completo entre en una pantalla de 768 px de alto.
+// Ítems compactos (30 px) para que entre lo más posible del menú en una pantalla de 768 px de alto.
 const selectedSx = {
   mx: 1,
   mb: 0.25,
+  '& .MuiListItemText-root': { my: 0 },
   '& .MuiListItemIcon-root .MuiSvgIcon-root': { fontSize: 20 },
   '& .MuiListItemText-primary': { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
   '&.Mui-selected': {
-    color: 'primary.dark',
+    color: (t: Theme) => (t.palette.mode === 'dark' ? t.palette.primary.light : t.palette.primary.dark),
     '& .MuiListItemIcon-root': { color: 'primary.main' },
     '& .MuiListItemText-primary': { fontWeight: 600 },
   },
@@ -83,7 +85,7 @@ export function MenuItemRenderer({
             selected={selfActive}
             sx={{
               pl: 1.5 + depth * 2,
-              py: 0.75,
+              py: 0.5,
               bgcolor: !selfActive && childActive ? 'action.hover' : undefined,
               ...selectedSx,
             }}
@@ -118,7 +120,7 @@ export function MenuItemRenderer({
             onClick={onNavigate}
             selected={selfActive}
             aria-current={selfActive ? 'page' : undefined}
-            sx={{ pl: 1.5 + depth * 2, py: 0.75, ...selectedSx }}
+            sx={{ pl: 1.5 + depth * 2, py: 0.5, ...selectedSx }}
           >
             {item.icon && (
               <ListItemIcon sx={{ minWidth: 36, color: selfActive ? 'primary.main' : 'text.secondary' }}>

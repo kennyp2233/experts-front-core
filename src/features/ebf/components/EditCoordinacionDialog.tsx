@@ -20,12 +20,13 @@ import {
   Typography,
 } from '@mui/material';
 import { Close as CloseIcon } from '@mui/icons-material';
-import { getErrorMessage } from '@/shared/utils';
 import {
   useEditForm,
   useUpdateSubmit,
 } from '../hooks/useCoordinar';
-import { ebfCoordinarService } from '../services/ebf-coordinar.service';
+import { ebfCoordinarService, type ConfirmacionEbf } from '../services/ebf-coordinar.service';
+import { ConfirmacionEscrituraEbf, motivoValido } from './DeleteCoordinacionDialog';
+import { mensajeEbf } from '../utils/errores';
 import type { ProductoOption, SelectOption } from '../types/coordinar';
 import type { UpdateCoordinacionDto } from '../types/coordinar-update';
 
@@ -67,6 +68,7 @@ export function EditCoordinacionDialog({
   const [bxs, setBxs] = useState<number | null>(null);
   const [pcs, setPcs] = useState<number | null>(null);
   const [calculating, setCalculating] = useState(false);
+  const [motivo, setMotivo] = useState('');
 
   const producto: ProductoOption | null = useMemo(() => {
     if (!spec || productoId == null) return null;
@@ -86,6 +88,7 @@ export function EditCoordinacionDialog({
     });
     setBxs(spec.currentValues.bxsCoo);
     setPcs(spec.currentValues.pcsCoo);
+    setMotivo('');
     reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spec]);
@@ -128,11 +131,14 @@ export function EditCoordinacionDialog({
     !producto.errorMessage &&
     detalleId != null &&
     !submitting &&
+    motivoValido(motivo) &&
     (!producto.isCompoundProduct || compoundProductos.length >= 2);
 
   const onSubmit = async () => {
     if (!canSubmit || !producto || !detalleId) return;
-    const dto: UpdateCoordinacionDto = {
+    const dto: UpdateCoordinacionDto & ConfirmacionEbf = {
+      confirmado: true,
+      motivo: motivo.trim(),
       productoId: spec?.productoLocked ? undefined : productoId!,
       hbCoo: numeric.hbCoo,
       qbCoo: numeric.qbCoo,
@@ -158,7 +164,7 @@ export function EditCoordinacionDialog({
       aria-labelledby="edit-coord-title"
     >
       <DialogTitle id="edit-coord-title" sx={{ pr: 6 }}>
-        Editar coordinación
+        Editar coordinación en EBF
         {spec?.context.awb && (
           <Typography variant="body2" color="text.secondary">
             AWB {spec.context.awb}
@@ -178,7 +184,7 @@ export function EditCoordinacionDialog({
       <DialogContent dividers>
         {loadError && (
           <Alert severity="error">
-            No se pudo cargar la coordinación para editarla. {getErrorMessage(loadError)}
+            No se pudo cargar la coordinación para editarla. {mensajeEbf(loadError)}
           </Alert>
         )}
         {isLoading && (
@@ -309,6 +315,8 @@ export function EditCoordinacionDialog({
               </Grid>
             </Grid>
 
+            <ConfirmacionEscrituraEbf motivo={motivo} onChange={setMotivo} />
+
             {/* Resultado */}
             {result && (
               <Alert severity={result.ok ? 'success' : 'error'}>
@@ -327,7 +335,7 @@ export function EditCoordinacionDialog({
               </Alert>
             )}
             {submitError && (
-              <Alert severity="error">{getErrorMessage(submitError)}</Alert>
+              <Alert severity="error">{mensajeEbf(submitError, { escritura: true })}</Alert>
             )}
           </Stack>
         )}
@@ -337,11 +345,12 @@ export function EditCoordinacionDialog({
         <Button onClick={onClose}>Cancelar</Button>
         <Button
           variant="contained"
+          color="info"
           onClick={onSubmit}
           disabled={!canSubmit}
           startIcon={submitting ? <CircularProgress size={14} /> : undefined}
         >
-          {submitting ? 'Guardando…' : 'Guardar cambios'}
+          {submitting ? 'Guardando…' : 'Guardar en EBF'}
         </Button>
       </DialogActions>
     </Dialog>

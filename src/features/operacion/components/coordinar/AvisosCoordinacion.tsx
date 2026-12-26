@@ -22,7 +22,7 @@ export function AvisosCoordinacion({ error, faltantes, advertencias, onIr }: Pro
       {faltantes.length > 0 && (
         <Alert severity="warning">
           <Typography variant="body2" fontWeight={600}>
-            Para grabar falta:
+            Para grabar, completa o corrige:
           </Typography>
           <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
             {faltantes.slice(0, 8).map((f) => (

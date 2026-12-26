@@ -17,8 +17,10 @@ import {
   Stack,
   Switch,
   FormControlLabel,
+  TextField,
 } from '@mui/material';
-import { useUser, useEnable2FA, useConfirm2FA, useDisable2FA } from '@/features/auth';
+import * as yup from 'yup';
+import { authApi, useUser, useEnable2FA, useConfirm2FA, useDisable2FA } from '@/features/auth';
 import { useToast } from '@/shared/providers/toast-provider';
 import { useErrorHandler } from '@/shared/hooks';
 import OTPInput from '@/shared/components/OTPInput';
@@ -30,6 +32,91 @@ const PAGE_SUBTITLE = 'Tus datos de acceso y la seguridad de tu cuenta.';
 // Formulario de lectura: el título queda alineado con el resto de pantallas
 // y solo el contenido se limita a un ancho cómodo de leer.
 const CONTENT_MAX_WIDTH = 720;
+
+const esquemaClave = yup.object({
+  actual: yup.string().required('Escribe la clave actual.'),
+  nueva: yup
+    .string()
+    .required('Escribe la clave nueva.')
+    .min(8, 'Al menos 8 caracteres.')
+    .max(72, 'Máximo 72 caracteres.')
+    .notOneOf([yup.ref('actual')], 'Tiene que ser distinta de la actual.'),
+  repetida: yup
+    .string()
+    .required('Repite la clave nueva.')
+    .oneOf([yup.ref('nueva')], 'No coincide con la clave nueva.'),
+});
+
+const CLAVE_VACIA = { actual: '', nueva: '', repetida: '' };
+type CampoClave = keyof typeof CLAVE_VACIA;
+
+const CAMPOS_CLAVE: Array<{ campo: CampoClave; etiqueta: string; autoComplete: string }> = [
+  { campo: 'actual', etiqueta: 'Clave actual', autoComplete: 'current-password' },
+  { campo: 'nueva', etiqueta: 'Clave nueva', autoComplete: 'new-password' },
+  { campo: 'repetida', etiqueta: 'Repite la clave nueva', autoComplete: 'new-password' },
+];
+
+function CambiarClave() {
+  const toast = useToast();
+  const { getErrorMessage } = useErrorHandler();
+  const [valores, setValores] = useState(CLAVE_VACIA);
+  const [errores, setErrores] = useState<Partial<Record<CampoClave, string>>>({});
+  const [grabando, setGrabando] = useState(false);
+
+  const grabar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await esquemaClave.validate(valores, { abortEarly: false });
+    } catch (err) {
+      if (err instanceof yup.ValidationError) {
+        setErrores(Object.fromEntries(err.inner.map((x) => [x.path, x.message])));
+      }
+      return;
+    }
+    setErrores({});
+    setGrabando(true);
+    try {
+      await authApi.changePassword({ actual: valores.actual, nueva: valores.nueva });
+      setValores(CLAVE_VACIA);
+      toast.success('Clave cambiada.');
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'No se pudo cambiar la clave.'));
+    } finally {
+      setGrabando(false);
+    }
+  };
+
+  return (
+    <Card sx={{ mb: 3 }}>
+      <CardContent>
+        <Typography variant="h6" gutterBottom>
+          Cambiar clave
+        </Typography>
+        <Divider sx={{ mb: 2 }} />
+        <Stack component="form" noValidate onSubmit={grabar} spacing={2} sx={{ maxWidth: 360 }}>
+          {CAMPOS_CLAVE.map(({ campo, etiqueta, autoComplete }) => (
+            <TextField
+              key={campo}
+              type="password"
+              size="small"
+              label={etiqueta}
+              autoComplete={autoComplete}
+              value={valores[campo]}
+              onChange={(e) => setValores((v) => ({ ...v, [campo]: e.target.value }))}
+              error={!!errores[campo]}
+              helperText={errores[campo]}
+            />
+          ))}
+          <Box>
+            <Button type="submit" variant="contained" disabled={grabando}>
+              {grabando ? <CircularProgress size={24} /> : 'Cambiar clave'}
+            </Button>
+          </Box>
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
 
 export default function ProfilePage() {
   const { user, isLoading: userLoading } = useUser();
@@ -160,6 +247,8 @@ export default function ProfilePage() {
             </Stack>
           </CardContent>
         </Card>
+
+        <CambiarClave />
 
         {/* 2FA Settings */}
         <Card>

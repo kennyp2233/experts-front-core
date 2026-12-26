@@ -20,7 +20,7 @@ import {
 import { Send as SendIcon, Calculate as CalcIcon } from '@mui/icons-material';
 import Link from 'next/link';
 import { useSWRConfig } from 'swr';
-import { formatDate, getErrorMessage } from '@/shared/utils';
+import { formatDate } from '@/shared/utils';
 import {
   useCreateForm,
   useCoordinarSubmit,
@@ -35,7 +35,9 @@ import type {
   ProductoOption,
   SelectOption,
 } from '../types/coordinar';
-import { ebfCoordinarService } from '../services/ebf-coordinar.service';
+import { ebfCoordinarService, type ConfirmacionEbf } from '../services/ebf-coordinar.service';
+import { ConfirmacionEscrituraEbf, motivoValido } from './DeleteCoordinacionDialog';
+import { mensajeEbf } from '../utils/errores';
 import { ebfService } from '../services/ebf.service';
 import { coordinacionesKey } from '../hooks/useEbf';
 
@@ -137,6 +139,7 @@ export function NuevaCoordinacionForm() {
   const [bxs, setBxs] = useState<number | null>(null);
   const [pcs, setPcs] = useState<number | null>(null);
   const [calculating, setCalculating] = useState(false);
+  const [motivo, setMotivo] = useState('');
 
   const producto: ProductoOption | null = useMemo(() => {
     if (!spec || productoId == null) return null;
@@ -205,11 +208,14 @@ export function NuevaCoordinacionForm() {
     daeId != null &&
     productoId != null &&
     (!producto.isCompoundProduct || compoundProductos.length >= 2) &&
+    motivoValido(motivo) &&
     !submitting;
 
   const onSubmit = async () => {
     if (!canSubmit || !producto) return;
-    const dto: CreateCoordinacionDto = {
+    const dto: CreateCoordinacionDto & ConfirmacionEbf = {
+      confirmado: true,
+      motivo: motivo.trim(),
       exportadorId: expId!,
       consignatarioMarcacionId: marcId!,
       docCoordinacionId: vueloId!,
@@ -230,6 +236,7 @@ export function NuevaCoordinacionForm() {
     try {
       const r = await submit(dto);
       if (r.ok) {
+        setMotivo('');
         // El back cachea la lista ~2 min: se precarga la página 1 sin caché
         // para que la coordinación nueva aparezca al ir a la lista.
         globalMutate(
@@ -265,7 +272,7 @@ export function NuevaCoordinacionForm() {
                 </Button>
               }
             >
-              No se pudieron cargar las opciones del portal EBF. {getErrorMessage(cascadeError)}
+              No se pudieron cargar las opciones del portal EBF. {mensajeEbf(cascadeError)}
             </Alert>
           ) : exportadoresVacios ? (
             <Alert
@@ -445,7 +452,7 @@ export function NuevaCoordinacionForm() {
             {specError ? (
               <Alert severity="error" sx={{ mt: 2 }}>
                 No se pudo cargar el formulario de producto y cajas.{' '}
-                {getErrorMessage(specError)}
+                {mensajeEbf(specError)}
               </Alert>
             ) : loadingSpec ? (
               <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
@@ -603,6 +610,7 @@ export function NuevaCoordinacionForm() {
       )}
 
       {/* === Submit + result === */}
+      {spec && <ConfirmacionEscrituraEbf motivo={motivo} onChange={setMotivo} />}
       <Stack direction="row" spacing={2} justifyContent="flex-end">
         {result && (
           <Button size="small" onClick={reset}>
@@ -611,11 +619,12 @@ export function NuevaCoordinacionForm() {
         )}
         <Button
           variant="contained"
+          color="info"
           startIcon={submitting ? <CircularProgress size={16} /> : <SendIcon />}
           disabled={!canSubmit}
           onClick={onSubmit}
         >
-          {submitting ? 'Enviando…' : 'Crear coordinación'}
+          {submitting ? 'Enviando…' : 'Crear coordinación en EBF'}
         </Button>
       </Stack>
 
@@ -634,7 +643,7 @@ export function NuevaCoordinacionForm() {
               color="inherit"
               sx={{ mt: 0.5 }}
             >
-              Ver coordinaciones
+              Ver coordinaciones en EBF
             </Button>
           )}
           {result.errors && result.errors.length > 0 && (
@@ -656,7 +665,7 @@ export function NuevaCoordinacionForm() {
       {submitError && (
         <Alert severity="error">
           <AlertTitle>No se pudo enviar la coordinación</AlertTitle>
-          {getErrorMessage(submitError)}
+          {mensajeEbf(submitError, { escritura: true })}
         </Alert>
       )}
     </Stack>

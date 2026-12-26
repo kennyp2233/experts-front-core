@@ -5,6 +5,7 @@ import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/ma
 import { Print as ImprimirIcon } from '@mui/icons-material';
 import api from '@/shared/services/api';
 import { getErrorMessage } from '@/shared/utils';
+import { BotonCerrar, tituloConGuia, useTituloPestana } from './BarraImpresion';
 
 interface GuiaHijaImpresion {
   numero: string;
@@ -53,9 +54,13 @@ const CSS = `
 @media print {
   body * { visibility: hidden; }
   .hawb-hojas, .hawb-hojas * { visibility: visible; }
-  .hawb-hojas { position: absolute; inset: 0; padding: 0; gap: 0; }
-  .hawb { page-break-after: always; break-after: page; border-width: 0.3mm; }
+  /* En flujo normal: con posición absoluta todas las guías quedaban dentro del alto de una sola hoja. */
+  .hawb-hojas { position: static; display: block; padding: 0; }
+  /* Medio milímetro menos que el ancho imprimible: justo al ancho se pierde el borde derecho. */
+  .hawb { width: 193.5mm; margin: 0; page-break-after: always; break-after: page; border-width: 0.3mm; }
+  .hawb:last-child { page-break-after: auto; break-after: auto; }
   .no-imprimir { display: none !important; }
+  .hawb-raiz { min-height: 0 !important; background: #fff !important; }
 }
 `;
 
@@ -194,9 +199,11 @@ export function GuiasHijasImpresion({ id, guiaHija, url }: { id: number; guiaHij
   const { data, error, isLoading } = useSWR<Impresion>(['operacion/impresion-hijas', id, guiaHija, url], async () =>
     (await api.get(url ?? `/operacion/coordinaciones/${id}/guias-hijas/impresion`, { params: guiaHija ? { guiaHija } : {} })).data,
   );
+  const unaHija = guiaHija ? data?.guias[0]?.numero : undefined;
+  useTituloPestana(tituloConGuia(unaHija ? `Guía hija ${unaHija}` : 'Guías hijas', data?.mawb));
 
   return (
-    <Box sx={{ bgcolor: '#e5e7eb', minHeight: '100vh' }}>
+    <Box className="hawb-raiz" sx={{ bgcolor: '#e5e7eb', minHeight: '100vh' }}>
       <style>{CSS}</style>
       <Stack
         className="no-imprimir"
@@ -211,10 +218,10 @@ export function GuiasHijasImpresion({ id, guiaHija, url }: { id: number; guiaHij
         <Button variant="contained" startIcon={<ImprimirIcon />} disabled={!data} onClick={() => window.print()}>
           Imprimir
         </Button>
-        <Button onClick={() => window.close()}>Cerrar</Button>
+        <BotonCerrar volverA={url ? `/portal-clientes/guias/${id}` : `/operacion/coordinaciones/${id}`} />
       </Stack>
       {error && (
-        <Alert severity="error" sx={{ m: 3 }}>
+        <Alert severity="error" sx={{ m: 3 }} className="no-imprimir">
           {getErrorMessage(error, 'No se pudieron armar las guías hijas.')}
         </Alert>
       )}

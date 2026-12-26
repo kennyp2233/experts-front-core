@@ -1,25 +1,24 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Container,
   Typography,
   Box,
-  Tab,
-  Tabs,
   CircularProgress,
   Grid,
   Paper,
+  Alert,
   useTheme,
   useMediaQuery,
   keyframes
 } from '@mui/material';
 import { inicioSegunRol, useAuth } from '../../features/auth';
 import LoginForm from '../../features/auth/components/LoginForm';
-import RegisterForm from '../../features/auth/components/RegisterForm';
 import LogisticsGlobe from '../../features/auth/components/LogisticsGlobe';
 import AuthMascot from '../../features/auth/components/AuthMascot';
+import { rutaDeVuelta } from '../../features/auth/utils/sesion';
 
 const StaticText = ({ text, color }: { text: string; color?: string }) => {
   const textColor = color || 'text.primary';
@@ -41,19 +40,27 @@ const StaticText = ({ text, color }: { text: string; color?: string }) => {
   );
 };
 
+const sinSuscripcion = () => () => {};
+
 export default function AuthPage() {
   const router = useRouter();
   const { isAuthenticated, isLoading, user } = useAuth();
-  const [tabValue, setTabValue] = useState(0);
   const [isPasswordFocused, setIsPasswordFocused] = useState(false);
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const isDark = theme.palette.mode === 'dark';
+  // Se lee de la dirección sin useSearchParams (que exige Suspense); en el servidor es falso.
+  const vencida = useSyncExternalStore(
+    sinSuscripcion,
+    () => new URLSearchParams(window.location.search).get('motivo') === 'sesion',
+    () => false,
+  );
 
-  // Ya con sesión: la oficina al inicio, las fincas a su portal.
+  // Ya con sesión: a donde estaba si su rol puede verlo; si no, a su inicio.
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
-      router.push(inicioSegunRol(user?.role));
+      const volver = new URLSearchParams(window.location.search).get('volver');
+      router.replace(rutaDeVuelta(volver, user?.role) ?? inicioSegunRol(user?.role));
     }
   }, [isAuthenticated, isLoading, router, user?.role]);
 
@@ -193,37 +200,13 @@ export default function AuthPage() {
               }
             }}
           >
-            <Tabs
-              value={tabValue}
-              onChange={(_, newValue) => setTabValue(newValue)}
-              variant="fullWidth"
-              sx={{
-                mb: 4,
-                borderBottom: 1,
-                borderColor: 'divider',
-                '& .MuiTab-root': {
-                  textTransform: 'none',
-                  fontSize: '1rem',
-                  fontWeight: 500,
-                  color: 'text.secondary',
-                  '&.Mui-selected': {
-                    color: theme.palette.primary.main,
-                  }
-                },
-                '& .MuiTabs-indicator': {
-                  backgroundColor: theme.palette.primary.main,
-                  height: 3,
-                  boxShadow: `0 0 10px ${theme.palette.primary.main} `
-                }
-              }}
-            >
-              <Tab label="Iniciar Sesión" />
-              <Tab label="Registrarse" />
-            </Tabs>
-
+            {vencida && (
+              <Alert severity="warning" sx={{ mb: 2 }}>
+                Tu sesión venció. Entra otra vez para seguir.
+              </Alert>
+            )}
             <Box sx={{ mt: 2 }}>
-              {tabValue === 0 && <LoginForm onPasswordFocus={setIsPasswordFocused} />}
-              {tabValue === 1 && <RegisterForm onPasswordFocus={setIsPasswordFocused} />}
+              <LoginForm onPasswordFocus={setIsPasswordFocused} />
             </Box>
           </Paper>
 

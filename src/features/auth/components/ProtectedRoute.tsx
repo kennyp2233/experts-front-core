@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Box, CircularProgress } from '@mui/material';
 import { useAuth } from '../hooks/useAuth.hook';
 import { inicioSegunRol } from '../utils/inicio';
+import { urlDeIngreso } from '../utils/sesion';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -24,18 +25,18 @@ interface ProtectedRouteProps {
  */
 export default function ProtectedRoute({ children, rolesPermitidos, rolesExcluidos }: ProtectedRouteProps) {
   const router = useRouter();
-  const { isAuthenticated, isAuthLoading, user } = useAuth();
+  const { isAuthenticated, isAuthLoading, sesionRechazada, user } = useAuth();
   const role = user?.role ?? '';
   const fueraDeLugar =
     isAuthenticated && !!user && ((rolesPermitidos && !rolesPermitidos.includes(role)) || rolesExcluidos?.includes(role));
 
   useEffect(() => {
     if (!isAuthLoading && !isAuthenticated) {
-      router.replace('/auth');
+      router.replace(urlDeIngreso(sesionRechazada));
     } else if (fueraDeLugar) {
       router.replace(inicioSegunRol(role));
     }
-  }, [isAuthenticated, isAuthLoading, router, fueraDeLugar, role]);
+  }, [isAuthenticated, isAuthLoading, router, fueraDeLugar, role, sesionRechazada]);
 
   if (isAuthLoading) {
     return (

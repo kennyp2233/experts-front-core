@@ -19,13 +19,14 @@ import {
 } from '@mui/icons-material';
 import Link from 'next/link';
 import { AppPage, DataTable, type DataTableColumn } from '@/shared/components/ui';
-import { formatDate, getErrorMessage } from '@/shared/utils';
+import { formatDate } from '@/shared/utils';
 import {
   useCustomerAwbCustomers,
   useCustomerAwbDetails,
   useCustomerAwbDocuments,
   useCustomerAwbHeader,
 } from '../../hooks/useCustomerAwbs';
+import { mensajeEbf } from '../../utils/errores';
 import type {
   CustomerAwbCustomerRow,
   CustomerAwbDocument,
@@ -44,7 +45,7 @@ const NUM = (n: number) => n.toLocaleString('es-EC', { maximumFractionDigits: 3 
 function BackButton() {
   return (
     <Button size="small" component={Link} href={LIST_HREF} startIcon={<ArrowBackIcon />}>
-      AWBs
+      AWBs en EBF
     </Button>
   );
 }
@@ -67,7 +68,7 @@ function ErrorAlert({ error, onRetry }: { error: unknown; onRetry: () => void })
         </Button>
       }
     >
-      {getErrorMessage(error)}
+      {mensajeEbf(error)}
     </Alert>
   );
 }
@@ -83,7 +84,7 @@ export function CustomerAwbDetailView({ awbId }: Props) {
 
   if (headerErr || headerLoading || !header) {
     return (
-      <AppPage title="AWB" actions={<BackButton />}>
+      <AppPage title="AWB en EBF" actions={<BackButton />}>
         {headerErr ? (
           <ErrorAlert error={headerErr} onRetry={() => retryHeader()} />
         ) : (
@@ -98,7 +99,7 @@ export function CustomerAwbDetailView({ awbId }: Props) {
 
   return (
     <AppPage
-      title={`AWB ${header.awbNumber}`}
+      title={`AWB en EBF · ${header.awbNumber}`}
       subtitle={[header.consignee, header.route].filter(Boolean).join(' · ') || undefined}
       actions={<BackButton />}
     >
@@ -272,7 +273,7 @@ function CustomersTabContent({ awbId }: { awbId: number }) {
       rows={customers?.rows ?? []}
       getRowId={(r) => String(r.index)}
       loading={isLoading}
-      error={error}
+      error={error ? mensajeEbf(error) : undefined}
       onRetry={() => mutate()}
       hideToolbar
       emptyMessage="Este AWB no tiene consignatarios."
@@ -328,7 +329,7 @@ function DocumentsTabContent({ awbId }: { awbId: number }) {
         rows={documents?.documents ?? []}
         getRowId={(r) => String(r.index)}
         loading={isLoading}
-        error={error}
+        error={error ? mensajeEbf(error) : undefined}
         onRetry={() => mutate()}
         hideToolbar
         emptyMessage="No hay documentos publicados para este AWB."

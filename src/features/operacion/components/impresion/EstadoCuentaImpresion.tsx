@@ -1,17 +1,17 @@
 'use client';
 
 import { useMemo } from 'react';
+import useSWR from 'swr';
 import { useSearchParams } from 'next/navigation';
 import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
 import { Print as ImprimirIcon } from '@mui/icons-material';
 import { formatDate, getErrorMessage } from '@/shared/utils';
-import { useEmpresaEmisor, useEstadoCuenta } from '../../hooks/useCuentas';
+import { useEstadoCuenta } from '../../hooks/useCuentas';
+import { reportesCobroService } from '../../services/reportes-cobro.service';
 import { CODIGOS_AGENCIA } from '../../types/coordinacion';
-import type { EmpresaEmisor } from '../../types/cuentas';
 import { formatoAwb, num } from '../../utils/formato';
 import { codigosConValor, hoyIso, mesDe, monto, montoOVacio, sumar, textoCargoAgencia } from '../../utils/cuentas';
-
-const EMPRESA_POR_DEFECTO: EmpresaEmisor = { nombre: 'EXPERTS HANDLING CARGO S.A.', ruc: '' };
+import { BotonCerrar, useTituloPestana } from './BarraImpresion';
 
 // Estado de cuenta en A4 horizontal; el encabezado de la tabla se repite en cada hoja.
 const CSS = `
@@ -32,13 +32,19 @@ const CSS = `
 .ec .cliente .pagar { text-align: right; }
 .ec .cliente .pagar .v { font-size: 13pt; font-weight: 700; font-variant-numeric: tabular-nums; }
 .ec table { width: 100%; border-collapse: collapse; }
+.ec .col-marca { width: 52mm; }
 .ec thead { display: table-header-group; }
 .ec tr { break-inside: avoid; page-break-inside: avoid; }
 .ec th, .ec td { border: 0.2mm solid #000; padding: 0.8mm 1.2mm; vertical-align: top; text-align: left; }
 .ec th { font-size: 7pt; background: #e5e7eb; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .ec .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ec .nb { white-space: nowrap; }
+.ec th, .ec th.n { text-align: center; vertical-align: middle; white-space: normal; line-height: 1.2; }
 .ec .tot { font-weight: 700; }
+/* Con más de cuatro cargos de agencia no cabe a tamaño normal: letra y márgenes menores para no aplastar Marca. */
+.ec table.apretada { font-size: 7pt; }
+.ec .apretada th { font-size: 6.2pt; }
+.ec .apretada th, .ec .apretada td { padding: 0.7mm 0.7mm; }
 .ec .total td { font-weight: 700; background: #f3f4f6; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .ec .pend { font-style: italic; color: #92400e; }
 .ec .nota { margin-top: 3mm; font-size: 7pt; color: #374151; }
@@ -46,7 +52,8 @@ const CSS = `
   body * { visibility: hidden; }
   .ec-hojas, .ec-hojas * { visibility: visible; }
   .ec-hojas { padding: 0; display: block; }
-  .ec { box-shadow: none; width: auto; padding: 0; }
+  /* Medio milímetro libre a la derecha: justo al ancho imprimible se pierde el borde. */
+  .ec { box-shadow: none; width: auto; padding: 0 0.5mm 0 0; }
   .no-imprimir { display: none !important; }
   .ec-raiz { min-height: 0 !important; background: #fff !important; }
 }
@@ -70,16 +77,21 @@ export function EstadoCuentaImpresion() {
   );
   const filas = useMemo(() => estado?.filas ?? [], [estado]);
   const codigos = useMemo(() => codigosConValor(filas, CODIGOS_AGENCIA), [filas]);
-  // Las cuentas no traen el emisor: se toma de los parámetros de la empresa (vía una coordinación cualquiera).
-  const empresa = useEmpresaEmisor(filas[0]?.id) ?? EMPRESA_POR_DEFECTO;
+  // El emisor sale siempre de los parámetros de la empresa.
+  const { data: empresa, isLoading: cargandoEmpresa } = useSWR('operacion/reportes-cobro/empresa', () => reportesCobroService.empresa(), {
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+  });
+  const sinEmpresa = filas.length > 0 && !cargandoEmpresa && !empresa?.nombre;
   const cli = estado?.cliente;
   const etiquetas = estado?.etiquetasAgencia;
+  useTituloPestana(`Estado de cuenta${cli ? ` ${cli.nombreFactura || cli.nombre} ${desde} a ${hasta}` : ''}`);
 
   const emisorLineas = [
-    empresa.ruc ? `RUC ${empresa.ruc}` : null,
-    empresa.direccion,
-    [empresa.ciudad, empresa.pais].filter(Boolean).join(', '),
-    empresa.telefono ? `Tel. ${empresa.telefono}` : null,
+    empresa?.ruc ? `RUC ${empresa.ruc}` : null,
+    empresa?.direccion,
+    [empresa?.ciudad, empresa?.pais].filter(Boolean).join(', '),
+    empresa?.telefono ? `Tel. ${empresa.telefono}` : null,
   ].filter(Boolean);
   const clienteLineas = [
     cli?.ruc ? `RUC ${cli.ruc}` : null,
@@ -102,10 +114,10 @@ export function EstadoCuentaImpresion() {
         <Typography variant="h6" sx={{ flex: 1 }}>
           Estado de cuenta {cli ? `· ${cli.nombreFactura || cli.nombre}` : ''}
         </Typography>
-        <Button variant="contained" startIcon={<ImprimirIcon />} disabled={!estado || filas.length === 0} onClick={() => window.print()}>
+        <Button variant="contained" startIcon={<ImprimirIcon />} disabled={!estado || filas.length === 0 || cargandoEmpresa || sinEmpresa} onClick={() => window.print()}>
           Imprimir
         </Button>
-        <Button onClick={() => window.close()}>Cerrar</Button>
+        <BotonCerrar volverA="/operacion/cuentas/estado-cuenta" />
       </Stack>
       {!idCliente && (
         <Alert severity="warning" sx={{ m: 3 }} className="no-imprimir">
@@ -115,6 +127,11 @@ export function EstadoCuentaImpresion() {
       {error && (
         <Alert severity="error" sx={{ m: 3 }} className="no-imprimir">
           {getErrorMessage(error, 'No se pudo armar el estado de cuenta.')}
+        </Alert>
+      )}
+      {sinEmpresa && (
+        <Alert severity="warning" sx={{ m: 3 }} className="no-imprimir">
+          No se pudieron leer los datos de la empresa: el documento saldría sin el nombre del emisor. Vuelve a cargar la página antes de imprimir.
         </Alert>
       )}
       {isLoading && <CircularProgress sx={{ m: 4 }} />}
@@ -128,7 +145,7 @@ export function EstadoCuentaImpresion() {
           <div className="ec">
             <div className="cab">
               <div className="emisor">
-                <div className="nombre">{empresa.nombre}</div>
+                <div className="nombre">{empresa?.nombre}</div>
                 {emisorLineas.map((t) => (
                   <div key={t as string}>{t}</div>
                 ))}
@@ -152,7 +169,12 @@ export function EstadoCuentaImpresion() {
                 <div className="v">{monto(sumar(filas, (f) => f.totalCobrar))}</div>
               </div>
             </div>
-            <table>
+            <table className={codigos.length > 4 ? 'apretada' : undefined}>
+              {/* Marca con ancho propio: sin él cada nombre ocupaba cuatro renglones. */}
+              <colgroup>
+                <col span={2} />
+                <col className="col-marca" />
+              </colgroup>
               <thead>
                 <tr>
                   <th>Fecha</th>

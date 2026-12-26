@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -31,12 +31,13 @@ import {
   Search as SearchIcon,
 } from '@mui/icons-material';
 import { useToast } from '@/shared/providers';
-import { AppPage, DataTable, type DataTableColumn } from '@/shared/components/ui';
+import { AppPage, CampoFecha, DataTable, type DataTableColumn } from '@/shared/components/ui';
 import { formatDate, getErrorMessage, toIsoDate } from '@/shared/utils';
 import { useCoordinaciones } from '../hooks/useCoordinaciones';
 import type { CoordinacionResumen, EstadoCoordinacion } from '../types/coordinacion';
 import { operacionService } from '../services/operacion.service';
 import { formatoAwb, kg, nombreCorto, num, ordenDelDia, usd } from '../utils/formato';
+import { recordarLista, usePosicionTabla } from '../utils/ultimaLista';
 import { OpcionAutocomplete } from './coordinar/OpcionAutocomplete';
 import { AnuladasTabla } from './AnuladasTabla';
 import { ETIQUETA_ESTADO, EstadoCoordinacionChip } from './EstadoCoordinacionChip';
@@ -104,7 +105,7 @@ const columnas: DataTableColumn<CoordinacionResumen>[] = [
     key: 'estado',
     label: 'Estado',
     value: (c) => ETIQUETA_ESTADO[c.estado],
-    render: (c) => <EstadoCoordinacionChip estado={c.estado} />,
+    render: (c) => <EstadoCoordinacionChip estado={c.estado} reaperturas={c.reaperturas} />,
   },
   { key: 'vuelo', label: 'Fecha vuelo', value: (c) => formatDate(c.fechaVuelo), mobile: 'subtitle' },
   {
@@ -207,28 +208,72 @@ export function CoordinacionesListPage() {
     [sp],
   );
 
+  // El detalle vuelve a la lista como se dejó.
+  useEffect(() => recordarLista(sp.toString()), [sp]);
+
+  // Lo último que se mandó a la URL y todavía no llegó. Sin esto, salir del campo del día y pulsar una
+  // pestaña de inmediato partía de la URL anterior y pisaba el día recién escrito.
+  const pendiente = useRef<string | null>(null);
+  useEffect(() => {
+    pendiente.current = null;
+  }, [sp]);
+
   const actualizar = (cambios: Record<string, string | undefined>, resetPage = true) => {
-    const p = new URLSearchParams(sp.toString());
+    const p = new URLSearchParams(pendiente.current ?? sp.toString());
     for (const [k, v] of Object.entries(cambios)) {
       if (v) p.set(k, v);
       else p.delete(k);
     }
     if (resetPage) p.delete('page');
     const qs = p.toString();
+    pendiente.current = qs;
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
 
   // Búsqueda: se aplica 400 ms después de dejar de escribir.
-  const [texto, setTexto] = useState(filtros.q ?? '');
+  const q = filtros.q ?? '';
+  const [texto, setTexto] = useState(q);
+  // Lo que esta pantalla mandó a la URL; si la búsqueda cambia desde fuera (menú, atrás), manda la URL.
+  const [enviados, setEnviados] = useState([q]);
+  const [qPrevio, setQPrevio] = useState(q);
+  if (q !== qPrevio) {
+    setQPrevio(q);
+    const i = enviados.indexOf(q);
+    // Una respuesta atrasada de la URL no borra lo que se siguió escribiendo.
+    setEnviados(i < 0 ? [q] : enviados.slice(i));
+    if (i < 0) setTexto(q);
+  }
+  const enviado = enviados[enviados.length - 1];
+  const enviar = (v: string) => {
+    if (v !== enviado) setEnviados([...enviados, v]);
+  };
   useEffect(() => {
+    if (texto.trim() === enviado) return;
     const t = setTimeout(() => {
-      if ((filtros.q ?? '') !== texto.trim()) actualizar({ q: texto.trim() || undefined });
+      enviar(texto.trim());
+      actualizar({ q: texto.trim() || undefined });
     }, 400);
     return () => clearTimeout(t);
+    // Con `sp` entre las dependencias no se pisa lo que se cambió mientras tanto (pestaña, día).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [texto]);
+  }, [texto, enviados, sp]);
+
+  const cambiarPestana = (estado: string) => {
+    // Anuladas no tiene buscador ni filtros: no se conservan a escondidas.
+    const anuladas = estado === 'ANULADO';
+    const busqueda = anuladas ? '' : texto.trim();
+    enviar(busqueda);
+    if (anuladas) setTexto('');
+    actualizar({
+      estado: estado || undefined,
+      q: busqueda || undefined,
+      ...(anuladas ? { aerolinea: undefined, consignatario: undefined } : {}),
+    });
+  };
 
   const { pagina, error, isLoading, isValidating, mutate } = useCoordinaciones(filtros);
+  // Anuladas tiene su propia tabla y recuerda su posición ella.
+  const posicion = usePosicionTabla(sp.toString(), filtros.estado !== 'ANULADO' && !!pagina);
   const toast = useToast();
   const [bajando, setBajando] = useState<ReporteDia | null>(null);
   const [menuReportes, setMenuReportes] = useState<HTMLElement | null>(null);
@@ -288,7 +333,7 @@ export function CoordinacionesListPage() {
       >
         <Tabs
           value={filtros.estado ?? ''}
-          onChange={(_, v) => actualizar({ estado: v || undefined })}
+          onChange={(_, v: string) => cambiarPestana(v)}
           variant="scrollable"
           allowScrollButtonsMobile
           sx={{ maxWidth: '100%' }}
@@ -309,11 +354,11 @@ export function CoordinacionesListPage() {
               </IconButton>
             </span>
           </Tooltip>
-          <TextField
-            type="date"
+          <CampoFecha
             size="small"
+            permiteVacio
             value={dia ?? ''}
-            onChange={(e) => actualizar({ dia: e.target.value || undefined })}
+            onChange={(v) => actualizar({ dia: v || undefined })}
             slotProps={{ htmlInput: { 'aria-label': 'Día de vuelo' } }}
             sx={{ width: 150, '& .MuiOutlinedInput-input': { py: 0.75 } }}
           />
@@ -342,7 +387,7 @@ export function CoordinacionesListPage() {
         </Stack>
       </Stack>
       {filtros.estado === 'ANULADO' ? (
-        <AnuladasTabla dia={dia} />
+        <AnuladasTabla dia={dia} consulta={sp.toString()} />
       ) : (
       <DataTable
         id="operacion-coordinaciones"
@@ -354,8 +399,19 @@ export function CoordinacionesListPage() {
         error={error}
         onRetry={() => mutate()}
         onRefresh={() => mutate()}
-        onRowClick={(c) => router.push(`/operacion/coordinaciones/${c.id}`)}
-        emptyMessage={dia ? `No hay coordinaciones con vuelo el ${formatDate(dia)}.` : 'No hay coordinaciones con esos filtros.'}
+        onRowClick={(c) => {
+          posicion.guardar();
+          router.push(`/operacion/coordinaciones/${c.id}`);
+        }}
+        contenedorRef={posicion.ref}
+        consulta={sp.toString()}
+        emptyMessage={
+          dia
+            ? filtros.q
+              ? `Nada con "${filtros.q}" ese día.`
+              : `No hay coordinaciones con vuelo el ${formatDate(dia)}.`
+            : 'No hay coordinaciones con esos filtros.'
+        }
         dense
         totals={totales}
         filters={
@@ -431,6 +487,13 @@ export function CoordinacionesListPage() {
           pageSize: PAGE_SIZE,
         }}
       />
+      )}
+      {filtros.estado !== 'ANULADO' && dia && filtros.q && !error && pagina?.total === 0 && (
+        <Box sx={{ mt: 1, textAlign: 'center' }}>
+          <Button variant="outlined" color="inherit" onClick={() => actualizar({ dia: undefined })}>
+            Buscar en todos los días
+          </Button>
+        </Box>
       )}
     </AppPage>
   );

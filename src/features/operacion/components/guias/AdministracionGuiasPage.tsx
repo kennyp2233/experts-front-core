@@ -286,6 +286,7 @@ export function AdministracionGuiasPage() {
             </Box>
           </Stack>
         }
+        consulta={JSON.stringify(filtros)}
         pagination={{
           page: filtros.page,
           hasNextPage: filtros.page * PAGE_SIZE < total,

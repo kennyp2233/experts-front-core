@@ -144,3 +144,30 @@ export function aggregateHijas(hijas: FitoGuiaHija[], mappings: ProductMapping[]
         });
     return Array.from(aggregationMap.values());
 }
+
+/** Última leyenda de destino propuesta en «Información adicional». */
+export interface PropuestaLeyenda {
+    docNumero: number | null;
+    texto: string;
+    /** La persona escribió en el campo: un campo vaciado a mano no se vuelve a llenar. */
+    tocado: boolean;
+}
+
+export const SIN_PROPUESTA: PropuestaLeyenda = { docNumero: null, texto: '', tocado: false };
+
+/**
+ * Decide qué hacer con «Información adicional» al conocer la leyenda del destino
+ * de la guía. Solo se reemplaza el campo vacío o una propuesta sin tocar (la de
+ * esta guía o la que quedó de otra); lo escrito por la persona no se pisa.
+ */
+export function proponerLeyenda(
+    previa: PropuestaLeyenda,
+    docNumero: number,
+    actual: string,
+    leyenda: string
+): { valor: string; propuesta: PropuestaLeyenda } {
+    const mismaGuia = previa.docNumero === docNumero;
+    const sinTocar = actual === '' ? !(mismaGuia && previa.tocado) : actual === previa.texto;
+    if (sinTocar) return { valor: leyenda, propuesta: { docNumero, texto: leyenda, tocado: false } };
+    return { valor: actual, propuesta: mismaGuia ? previa : { docNumero, texto: previa.texto, tocado: false } };
+}

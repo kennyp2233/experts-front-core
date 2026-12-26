@@ -129,39 +129,6 @@ export interface FiltrosCuentas {
   incluirAbiertas?: boolean;
 }
 
-// ----- DAEs -----
-
-export type OrigenRegistroDae = 'SISTEMA' | 'SISTEMA_VIEJO';
-
-export interface DaeRegistro {
-  id: number;
-  idFinca: number;
-  finca: string;
-  pais: string;
-  nombrePais: string | null;
-  desde: string;
-  hasta: string;
-  dae: string;
-  vigente: boolean;
-  registradoPor: string | null;
-  origenRegistro: OrigenRegistroDae;
-  editable: boolean;
-}
-
-export interface DaeFiltros {
-  idFinca?: number;
-  q?: string;
-  vigentes?: boolean;
-}
-
-export interface NuevaDae {
-  idFinca: number;
-  pais: string;
-  desde: string;
-  hasta: string;
-  dae: string;
-}
-
 // ----- Corte definitivo -----
 
 export interface ContadorCorte {

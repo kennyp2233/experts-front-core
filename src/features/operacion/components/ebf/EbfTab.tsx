@@ -33,9 +33,9 @@ import { formatDate, getErrorMessage } from '@/shared/utils';
 import { useEstadoEbf } from '../../hooks/useEbf';
 import { ebfService } from '../../services/ebf.service';
 import type { EstadoEbfCoordinacion, LineaEstadoEbf, SimulacionEbf, TipoEquivalenciaEbf } from '../../types/ebf';
-import { kg, num } from '../../utils/formato';
+import { kg, num, plural } from '../../utils/formato';
 import { EnlazarEbfDialog, NOMBRE_TIPO } from './EnlazarEbfDialog';
-import { EstadoLineaEbfChip, leidoHace, resumenCorto, textoVentana } from './estadoEbf';
+import { datosDe, EstadoLineaEbfChip, leidoHace, lineaIncierta, resumenLectura, textoVentana } from './estadoEbf';
 
 const nums = { fontVariantNumeric: 'tabular-nums' } as const;
 const PENDIENTE = ['POR_ENVIAR', 'CAMBIO_POR_ENVIAR', 'PEDIR_A_EBF', 'ERROR'];
@@ -58,6 +58,8 @@ function GuiaEnEbf({ e }: { e: EstadoEbfCoordinacion }) {
             </Typography>
           )}
         </span>
+      ) : !g.leidoEn || g.errorLectura ? (
+        'No se sabe'
       ) : (
         'Todavía no'
       ),
@@ -89,7 +91,7 @@ function GuiaEnEbf({ e }: { e: EstadoEbfCoordinacion }) {
         ))}
       </Box>
       <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
-        {leidoHace(g.leidoEn)} · {resumenCorto(e.resumen, e.enviable)}
+        {g.leidoEn && !g.errorLectura ? `${leidoHace(g)} · ${resumenLectura(e)}` : resumenLectura(e)}
       </Typography>
     </Paper>
   );
@@ -243,7 +245,8 @@ export function EbfTab({ id }: { id: number }) {
       setOcupado(null);
     }
   };
-  const pendientes = e.resumen.porEnviar + e.resumen.errores;
+  // Sin acción no hay nada que enviar todavía: la línea está por corregir o espera a otra
+  const pendientes = e.lineas.filter((l) => ['POR_ENVIAR', 'CAMBIO_POR_ENVIAR', 'ERROR'].includes(l.estado) && l.accion).length;
 
   return (
     <Stack spacing={2}>
@@ -254,10 +257,17 @@ export function EbfTab({ id }: { id: number }) {
       {e.anulada && (
         <Alert severity="warning">Se anuló o ya no va con EBF: lo que quede en EBF de esta guía se tiene que borrar.</Alert>
       )}
-      {e.ebf.errorLectura && <Alert severity="error">{e.ebf.errorLectura}</Alert>}
+      {e.ebf.errorLectura && (
+        <Alert severity="error">
+          {e.ebf.errorLectura}.{' '}
+          {e.ebf.leidoEn
+            ? `${datosDe(e.ebf.leidoEn)}: puede haber cambiado. Antes de cargar algo a mano, revísalo en el portal.`
+            : 'No se sabe qué hay en EBF de esta guía. Antes de cargar algo a mano, revísalo en el portal.'}
+        </Alert>
+      )}
       {e.ebf.avisos.map((a) => (
         <Alert key={a} severity="warning">
-          {a}
+          {e.ebf.errorLectura && e.ebf.leidoEn ? `${datosDe(e.ebf.leidoEn)}: ${a}` : a}
         </Alert>
       ))}
 
@@ -273,7 +283,12 @@ export function EbfTab({ id }: { id: number }) {
                 color="inherit"
                 startIcon={<RevisarIcon />}
                 disabled={!!ocupado || isValidating}
-                onClick={() => correr('revisar', () => ebfService.revisar(id), (r) => mutate(r, { revalidate: false }))}
+                onClick={() =>
+                  correr('revisar', () => ebfService.revisar(id), (r) => {
+                    mutate(r, { revalidate: false });
+                    if (r.ebf.errorLectura) toast.error(`${r.ebf.errorLectura}.`);
+                  })
+                }
               >
                 {ocupado === 'revisar' ? 'Leyendo EBF…' : 'Revisar EBF'}
               </Button>
@@ -298,16 +313,20 @@ export function EbfTab({ id }: { id: number }) {
               <span>
                 <Button
                   variant="contained"
+                  // Azul y no naranja: escribe en EBF
+                  color="info"
                   disabled={!e.puedeEnviar || !!ocupado}
                   onClick={() =>
                     correr('enviar', () => ebfService.enviar(id), (r) => {
                       mutate(r.estado, { revalidate: false });
-                      if (r.fallidas) toast.error(`${r.enviadas} enviadas, ${r.fallidas} con error: ${r.errores.join(' · ')}`);
-                      else toast.success(r.enviadas ? `${r.enviadas} guías hijas enviadas a EBF.` : 'Ya estaba todo en EBF.');
+                      if (r.fallidas) toast.error(`${plural(r.enviadas, 'enviada')}, ${r.fallidas} con error: ${r.errores.join(' · ')}`);
+                      else if (!r.enviadas && r.estado.resumen.porEnviar + r.estado.resumen.errores > 0)
+                        toast.warning('No se envió nada: mira en «Qué pasa» lo que falta corregir.');
+                      else toast.success(r.enviadas ? `${plural(r.enviadas, 'guía hija enviada', 'guías hijas enviadas')} a EBF.` : 'Ya estaba todo en EBF.');
                     })
                   }
                 >
-                  {ocupado === 'enviar' ? 'Enviando…' : `Enviar a EBF${pendientes ? ` (${pendientes})` : ''}`}
+                  {ocupado === 'enviar' ? 'Enviando…' : `Enviar a EBF${pendientes && !e.ebf.errorLectura ? ` (${pendientes})` : ''}`}
                 </Button>
               </span>
             </Tooltip>
@@ -331,11 +350,22 @@ export function EbfTab({ id }: { id: number }) {
           </TableHead>
           <TableBody>
             {e.lineas.map((l) => {
+              const incierta = lineaIncierta(e.ebf, l);
               const daeDistinta = !!l.ebf?.dae && !!l.dae && l.ebf.dae !== l.dae;
               return (
                 <TableRow key={l.clave} sx={l.estado === 'EN_EBF' ? { '& td': { color: 'text.secondary' } } : undefined}>
                   <TableCell>
-                    <EstadoLineaEbfChip estado={l.estado} enviable={e.enviable} />
+                    <EstadoLineaEbfChip
+                      estado={l.estado}
+                      enviable={e.enviable}
+                      incierta={incierta}
+                      porCorregir={l.estado === 'ERROR' && !l.accion}
+                    />
+                    {!incierta && e.ebf.errorLectura && e.ebf.leidoEn && (
+                      <Typography variant="caption" color="text.secondary" component="div">
+                        {datosDe(e.ebf.leidoEn)}
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell>
                     <Typography variant="body2" color="inherit">
@@ -372,6 +402,8 @@ export function EbfTab({ id }: { id: number }) {
                           </Typography>
                         )}
                       </>
+                    ) : !e.ebf.leidoEn || incierta ? (
+                      'No se sabe'
                     ) : (
                       '—'
                     )}

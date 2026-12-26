@@ -117,7 +117,7 @@ export function EnlacesEbf() {
       </Stack>
 
       {resultado && (
-        <Alert severity={resultado.conflictos.length ? 'warning' : 'success'} onClose={() => setResultado(null)}>
+        <Alert severity={resultado.conflictos.length || resultado.errores.length ? 'warning' : 'success'} onClose={() => setResultado(null)}>
           {`Se leyeron ${resultado.leidas} de ${resultado.coordinaciones} guías: ${resultado.pares} guías hijas emparejadas, ${resultado.nuevas} enlaces nuevos, ${resultado.actualizadas} actualizados.`}
           {resultado.conflictos.map((c) => (
             <div key={`${c.tipo}${c.idLocal}`}>

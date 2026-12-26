@@ -163,7 +163,7 @@ export function MaestroListaPage({ entidad }: { entidad: string }) {
   const q = sp.get('q') ?? undefined;
   const page = Number(sp.get('page') ?? '1') || 1;
   const abierto = sp.get('id');
-  const creando = sp.get('nuevo') === '1';
+  const pideNuevo = sp.get('nuevo') === '1';
 
   const actualizar = (cambios: Record<string, string | undefined>, resetPage = true) => {
     const p = new URLSearchParams(sp.toString());
@@ -188,6 +188,7 @@ export function MaestroListaPage({ entidad }: { entidad: string }) {
   const { pagina, error, isLoading, isValidating, mutate } = useListaMaestro(entidad, q, page);
   const total = pagina?.total ?? 0;
   const edicion = pagina?.edicion ?? null;
+  const creando = pideNuevo && !edicion?.sinAlta;
   const columnas = useMemo(() => columnasDe(edicion?.modo === 'sombra'), [edicion?.modo]);
 
   return (
@@ -207,7 +208,7 @@ export function MaestroListaPage({ entidad }: { entidad: string }) {
       }
       actions={
         <>
-          {edicion && (
+          {edicion && !edicion.sinAlta && (
             <Button variant="contained" startIcon={<NuevoIcon />} onClick={() => actualizar({ nuevo: '1', id: undefined }, false)}>
               {edicion.femenino ? 'Nueva' : 'Nuevo'} {edicion.singular}
             </Button>

@@ -1,14 +1,13 @@
 "use client";
 
-import { createContext, useContext, ReactNode } from 'react';
+import { createContext, useContext, useEffect, ReactNode } from 'react';
 import { useUser } from './useUser';
 import { useLogin } from './useLogin';
-import { useRegister } from './useRegister';
 import { useLogout } from './useLogout';
 import { use2FA } from './use2FA';
+import { marcarSesionAbierta } from '../utils/sesion';
 import type {
   LoginRequest,
-  RegisterRequest,
   AuthResponse,
   Enable2FAResponse,
 } from '../types/auth.types';
@@ -17,7 +16,7 @@ interface AuthContextType {
   user: ReturnType<typeof useUser>['user'];
   /** True while the very first profile attempt has not settled (no data, no error). */
   isAuthLoading: boolean;
-  /** True while a login/register mutation is in-flight. NOT for gating protected UI. */
+  /** True while a login mutation is in-flight. NOT for gating protected UI. */
   isMutating: boolean;
   /**
    * Back-compat alias: isAuthLoading || isMutating.
@@ -25,14 +24,14 @@ interface AuthContextType {
    */
   isLoading: boolean;
   isAuthenticated: boolean;
+  /** El servidor rechazó la sesión (401). */
+  sesionRechazada: boolean;
 
   /** Returns the AuthResponse so callers can inspect `requires2FA` without waiting for re-render. */
   login: (credentials: LoginRequest) => Promise<AuthResponse>;
   requires2FA: boolean;
   tempToken: string | null;
   resetLogin: () => void;
-
-  register: (userData: RegisterRequest) => Promise<void>;
 
   logout: () => Promise<void>;
 
@@ -45,7 +44,12 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const { user, hasSettled, isAuthenticated } = useUser();
+  const { user, hasSettled, isAuthenticated, error } = useUser();
+  const sesionRechazada = (error as { response?: { status?: number } } | undefined)?.response?.status === 401;
+
+  useEffect(() => {
+    if (isAuthenticated) marcarSesionAbierta();
+  }, [isAuthenticated]);
 
   const {
     login,
@@ -54,7 +58,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isLoading: loginLoading,
     reset: resetLogin,
   } = useLogin();
-  const { register, isLoading: registerLoading } = useRegister();
   const { logout } = useLogout();
 
   const {
@@ -66,10 +69,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginWrapper = async (credentials: LoginRequest): Promise<AuthResponse> => {
     return login(credentials);
-  };
-
-  const registerWrapper = async (userData: RegisterRequest): Promise<void> => {
-    await register(userData);
   };
 
   const enable2FA = async (): Promise<Enable2FAResponse> => {
@@ -97,7 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const isAuthLoading = !hasSettled;
-  const isMutating = loginLoading || registerLoading;
+  const isMutating = loginLoading;
 
   const value: AuthContextType = {
     user,
@@ -105,11 +104,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isMutating,
     isLoading: isAuthLoading || isMutating,
     isAuthenticated,
+    sesionRechazada,
     login: loginWrapper,
     requires2FA,
     tempToken,
     resetLogin,
-    register: registerWrapper,
     logout: logoutWrapper,
     verify2FA,
     enable2FA,

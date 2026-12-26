@@ -52,7 +52,11 @@ export function KpiCard({
                   mt: 0.25,
                   lineHeight: 1.25,
                   fontVariantNumeric: 'tabular-nums',
-                  color: unavailable ? 'text.disabled' : highlight ? `${tone}.main` : 'text.primary',
+                  color: unavailable
+                    ? 'text.disabled'
+                    : highlight
+                      ? `${tone}.${tone === 'success' || tone === 'warning' ? 'texto' : 'main'}`
+                      : 'text.primary',
                 }}
               >
                 {unavailable ? '—' : value}

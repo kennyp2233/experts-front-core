@@ -24,6 +24,7 @@ import {
 } from '@mui/material';
 import { FileDownloadOutlined as ExcelIcon, PrintOutlined as ImprimirIcon } from '@mui/icons-material';
 import { TotalAPagar } from './LiquidacionCard';
+import { CampoFecha } from '@/shared/components/ui';
 import { useToast } from '@/shared/providers';
 import { getErrorMessage } from '@/shared/utils';
 import {
@@ -106,8 +107,8 @@ export function EstadoCuentaPage() {
             </TextField>
           )}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-            <TextField size="small" type="date" label="Desde" value={desde} onChange={(e) => setDesde(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-            <TextField size="small" type="date" label="Hasta" value={hasta} onChange={(e) => setHasta(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+            <CampoFecha size="small" label="Desde" value={desde} onChange={setDesde} slotProps={{ inputLabel: { shrink: true } }} />
+            <CampoFecha size="small" label="Hasta" value={hasta} onChange={setHasta} slotProps={{ inputLabel: { shrink: true } }} />
           </Stack>
           <Stack spacing={1}>
             {grupos.map((g) => {

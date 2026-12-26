@@ -17,6 +17,12 @@ import type {
 
 const BASE = '/integrations/ebf-portal/coordinar';
 
+/** Lo que exige el back para escribir en el portal EBF (queda registrado). */
+export interface ConfirmacionEbf {
+  confirmado: true;
+  motivo: string;
+}
+
 export const ebfCoordinarService = {
   /** Lista exportadores (parseado del select de la página coordinar). */
   listExportadores: async (): Promise<SelectOption[]> => {
@@ -85,7 +91,7 @@ export const ebfCoordinarService = {
   },
 
   /** Submit del detalle. Devuelve el report del back (ok/status/redirect/errors). */
-  create: async (dto: CreateCoordinacionDto): Promise<CreateCoordinacionResult> => {
+  create: async (dto: CreateCoordinacionDto & Partial<ConfirmacionEbf>): Promise<CreateCoordinacionResult> => {
     const { data } = await api.post<CreateCoordinacionResult>(BASE, dto);
     return data;
   },
@@ -101,7 +107,7 @@ export const ebfCoordinarService = {
 
   update: async (
     detalleId: number,
-    dto: UpdateCoordinacionDto,
+    dto: UpdateCoordinacionDto & Partial<ConfirmacionEbf>,
   ): Promise<UpdateCoordinacionResult> => {
     const { data } = await api.patch<UpdateCoordinacionResult>(
       `${BASE}/${detalleId}`,
@@ -110,9 +116,10 @@ export const ebfCoordinarService = {
     return data;
   },
 
-  delete: async (detalleId: number): Promise<DeleteCoordinacionResult> => {
+  delete: async (detalleId: number, confirmacion?: ConfirmacionEbf): Promise<DeleteCoordinacionResult> => {
     const { data } = await api.delete<DeleteCoordinacionResult>(
       `${BASE}/${detalleId}`,
+      { data: confirmacion },
     );
     return data;
   },

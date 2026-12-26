@@ -53,7 +53,7 @@ function EbfCard() {
   ) : ok ? (
     <Chip size="small" color="success" icon={<OkIcon />} label="Conectado" />
   ) : (
-    <Tooltip title="Sin sesión con el portal EBF: sus coordinaciones y DAEs pueden no cargar.">
+    <Tooltip title="No hay conexión con EBF: sus coordinaciones y DAE pueden no cargar.">
       <Chip size="small" color="warning" icon={<WarnIcon />} label="Sin conexión" />
     </Tooltip>
   );
@@ -68,7 +68,7 @@ function EbfCard() {
       <Divider />
       <Stack spacing={0.75} sx={{ px: 2, py: 1.5 }}>
         <MuiLink component={Link} href="/ebf/coordinaciones" variant="body2">
-          Coordinaciones EBF
+          Coordinaciones en EBF
         </MuiLink>
         <MuiLink component={Link} href="/sync/ebf-access" variant="body2" color={diferencias > 0 ? 'error' : 'primary'}>
           {sync.stats ? `${formatCount(diferencias)} diferencias con Access` : 'Sincronización EBF'}

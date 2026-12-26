@@ -87,6 +87,13 @@ export function UsuariosFincasPage() {
   const [clave, setClave] = useState<{ usuario: string; clave: string } | null>(null);
   const [trabajando, setTrabajando] = useState(false);
   const [errorForm, setErrorForm] = useState<string | null>(null);
+  // `confirmar` se conserva al cerrar: si se vaciara, durante la animación se leería la otra pregunta y sin nombre.
+  const [confirmar, setConfirmar] = useState<{ tipo: 'clave' | 'quitar'; u: UsuarioFinca } | null>(null);
+  const [confirmarAbierto, setConfirmarAbierto] = useState(false);
+  const preguntar = (tipo: 'clave' | 'quitar', u: UsuarioFinca) => {
+    setConfirmar({ tipo, u });
+    setConfirmarAbierto(true);
+  };
 
   const abrir = (u: UsuarioFinca | 'nuevo') => {
     setErrorForm(null);
@@ -147,6 +154,15 @@ export function UsuariosFincasPage() {
     }
   };
 
+  const confirmado = async () => {
+    if (!confirmar || !confirmarAbierto) return;
+    setTrabajando(true);
+    await (confirmar.tipo === 'clave' ? nuevaClave : activar)(confirmar.u);
+    setTrabajando(false);
+    setConfirmarAbierto(false);
+  };
+  const quien = confirmar ? `${confirmar.u.usuario} (${confirmar.u.nombre})` : '';
+
   const columnas: DataTableColumn<UsuarioFinca>[] = [
     { key: 'usuario', label: 'Usuario', pinned: true, mobile: 'title', value: (u) => u.usuario },
     { key: 'nombre', label: 'Nombre', value: (u) => u.nombre, mobile: 'subtitle' },
@@ -189,8 +205,8 @@ export function UsuariosFincasPage() {
         dense
         actions={[
           { label: 'Editar', icon: <EditarIcon fontSize="small" />, onClick: abrir },
-          { label: 'Clave nueva', icon: <ClaveIcon fontSize="small" />, onClick: nuevaClave },
-          { label: 'Quitar acceso', icon: <DesactivarIcon fontSize="small" />, onClick: activar, color: 'error', hidden: (u) => !u.activo },
+          { label: 'Clave nueva', icon: <ClaveIcon fontSize="small" />, onClick: (u) => preguntar('clave', u) },
+          { label: 'Quitar acceso', icon: <DesactivarIcon fontSize="small" />, onClick: (u) => preguntar('quitar', u), color: 'error', hidden: (u) => !u.activo },
           { label: 'Dar acceso', icon: <ActivarIcon fontSize="small" />, onClick: activar, hidden: (u) => u.activo },
         ]}
       />
@@ -230,6 +246,23 @@ export function UsuariosFincasPage() {
             startIcon={trabajando ? <CircularProgress size={16} color="inherit" /> : undefined}
           >
             {editando === 'nuevo' ? 'Crear y ver la clave' : 'Grabar'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={confirmarAbierto} onClose={() => setConfirmarAbierto(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>{confirmar?.tipo === 'clave' ? `¿Dar clave nueva a ${quien}?` : `¿Quitar el acceso a ${quien}?`}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            {confirmar?.tipo === 'clave'
+              ? 'La clave actual deja de servir: la finca no podrá entrar al portal hasta recibir la nueva, que se muestra una sola vez.'
+              : 'La finca no podrá entrar al portal hasta que se le vuelva a dar acceso.'}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmarAbierto(false)}>Cancelar</Button>
+          <Button variant="contained" color={confirmar?.tipo === 'quitar' ? 'error' : 'primary'} onClick={confirmado} disabled={trabajando}>
+            {confirmar?.tipo === 'clave' ? 'Dar clave nueva' : 'Quitar acceso'}
           </Button>
         </DialogActions>
       </Dialog>

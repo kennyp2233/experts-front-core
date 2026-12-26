@@ -18,8 +18,12 @@ export * from './hooks/useCustomerAwbs';
 export * from './hooks/useSync';
 export * from './hooks/useCoordinar';
 
+// === Utils ===
+export * from './utils/errores';
+
 // === Components — manager (despacho/historico/daes) ===
 export * from './components/EbfHealthBadge';
+export * from './components/AvisoEscribeEnEbf';
 export * from './components/CoordinacionesTable';
 export * from './components/CoordinacionesListPage';
 export * from './components/CoordinacionDetailView';

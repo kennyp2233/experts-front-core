@@ -26,7 +26,7 @@ export interface PaginaMaestro {
   page: number;
   pageSize: number;
   /** Si la entidad se edita: cómo nombrarla y en qué modo está el sistema. */
-  edicion: { singular: string; femenino: boolean; modo: ModoOperacion } | null;
+  edicion: { singular: string; femenino: boolean; sinAlta?: boolean; modo: ModoOperacion } | null;
 }
 
 export interface FichaMaestro {
@@ -76,13 +76,15 @@ export interface FormularioMaestro {
   singular: string;
   femenino: boolean;
   modo: ModoOperacion;
+  /** No se crean registros de esta entidad. */
+  sinAlta?: boolean;
   secciones: SeccionMaestro[];
 }
 
 export type ValoresMaestro = Record<string, unknown>;
 
 export interface EdicionMaestro {
-  id: number;
+  id: number | string;
   valores: ValoresMaestro;
   delSistemaViejo: boolean;
   editable: boolean;

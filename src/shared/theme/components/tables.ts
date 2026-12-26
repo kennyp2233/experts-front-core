@@ -120,7 +120,7 @@ export const createTableComponents = (mode: 'light' | 'dark'): Components<Theme>
                     borderRadius: 6,
                     ...(tono && {
                         backgroundColor: alpha(tono.main, mode === 'light' ? 0.12 : 0.2),
-                        color: mode === 'light' ? tono.dark : tono.light,
+                        color: mode === 'light' ? (tono.texto ?? tono.dark) : tono.light,
                         border: '1px solid transparent',
                         '& .MuiChip-icon': { color: 'inherit' },
                         '&.MuiChip-clickable:hover': { backgroundColor: alpha(tono.main, mode === 'light' ? 0.2 : 0.28) },

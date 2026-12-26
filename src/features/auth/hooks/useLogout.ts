@@ -1,6 +1,7 @@
 import { useMutation } from '../../../shared/hooks';
 import { authApi } from '../api/auth.api';
 import { USER_QUERY_KEY } from './useUser';
+import { marcarSalida } from '../utils/sesion';
 
 /**
  * Hook for handling user logout
@@ -29,6 +30,8 @@ export function useLogout() {
   );
 
   const logout = async () => {
+    // Salida a propósito: el ingreso no dice «tu sesión venció» ni vuelve atrás.
+    marcarSalida();
     try {
       await logoutMutate();
     } catch (err) {

@@ -28,6 +28,7 @@ import {
   Typography,
 } from '@mui/material';
 import { Add as MasIcon, Close as QuitarIcon, Remove as MenosIcon } from '@mui/icons-material';
+import { useConfirmarDescarte } from '@/shared/components/ui';
 import { getErrorMessage, toIsoDate } from '@/shared/utils';
 import { operacionService } from '../../services/operacion.service';
 import type { GuardarIngresoDto, IngresoDetalle, Opcion } from '../../types/coordinacion';
@@ -134,6 +135,8 @@ export function IngresoGuiasDialog({ open, onClose, ingreso, onGrabado }: Props)
   );
 
   const [modo, setModo] = useState<Modo>('una');
+  /** El cursor arranca en la aerolínea; al modificar o al cambiar la forma de cargar, en el número. */
+  const [enNumero, setEnNumero] = useState(!!ingreso);
   const [una, setUna] = useState('');
   const [primera, setPrimera] = useState('');
   const [cantidad, setCantidad] = useState(2);
@@ -146,6 +149,14 @@ export function IngresoGuiasDialog({ open, onClose, ingreso, onGrabado }: Props)
   const [error, setError] = useState<string | null>(null);
   const [intentado, setIntentado] = useState(false);
   const [trabajando, setTrabajando] = useState(false);
+
+  // Lo que había al abrir, para saber si hay algo escrito.
+  const datos = JSON.stringify([fecha, idAerolinea, idAgencia, virtual, nota.trim(), existentes.length]);
+  const [alAbrir] = useState(datos);
+  const { intentarCerrar, dialogo } = useConfirmarDescarte({
+    hayCambios: datos !== alAbrir || [una, primera, lista].some((x) => x.trim() !== ''),
+    onCerrar: onClose,
+  });
 
   const hayUsadas = existentes.some((g) => g.estado !== 'INGRESADA');
 
@@ -247,7 +258,11 @@ export function IngresoGuiasDialog({ open, onClose, ingreso, onGrabado }: Props)
     const p = problemaServidor(g);
     if (p) return { texto: p, color: 'error.main' };
     const v = `verificador ${g.numero!.slice(-1)}${g.verificadorAgregado ? ' (agregado)' : ''}`;
-    if (p === null) return { texto: `✓ ${v} · no está ingresada`, color: 'success.main' };
+    if (p === null) {
+      return viejoRevisado
+        ? { texto: `✓ ${v} · no está ingresada`, color: 'success.main' }
+        : { texto: `${v} · no está en este sistema; falta revisar el viejo`, color: 'warning.dark' };
+    }
     return { texto: revisando ? `${v} · revisando…` : `✓ ${v}`, color: revisando ? 'text.secondary' : 'success.main' };
   };
 
@@ -312,189 +327,195 @@ export function IngresoGuiasDialog({ open, onClose, ingreso, onGrabado }: Props)
   const ultima = sec.guias[sec.guias.length - 1];
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" slotProps={{ paper: { component: 'form', onSubmit: grabar } }}>
-      <DialogTitle sx={{ pb: 0 }}>{titulo}</DialogTitle>
-      <DialogContent>
-        {seccion('1 · Datos del ingreso')}
-        <Grid container spacing={2}>
-          <Grid size={{ xs: 12, sm: 4 }}>
-            <TextField
-              type="date"
-              size="small"
-              fullWidth
-              label="Fecha"
-              required
-              value={fecha}
-              onChange={(e) => setFecha(e.target.value)}
-              slotProps={{ inputLabel: { shrink: true } }}
-            />
-          </Grid>
-          <Grid size={{ xs: 12, sm: 8 }}>
-            <OpcionAutocomplete
-              tipo="aerolineas"
-              label="Aerolínea"
-              required
-              error={intentado && !idAerolinea}
-              value={idAerolinea}
-              disabled={hayUsadas}
-              helperText={
-                hayUsadas
-                  ? 'No se cambia: el ingreso tiene guías usadas'
-                  : prefijo
-                    ? `Prefijo de las guías: ${prefijo} · stock por defecto: ${virtual ? 'virtual' : 'normal'}`
-                    : 'Pone el prefijo de las guías y el tipo de stock'
-              }
-              onChange={elegirAerolinea}
-            />
-          </Grid>
-          <Grid size={{ xs: 12, sm: 8 }}>
-            <OpcionAutocomplete
-              tipo="agencias"
-              label="Referencia (agencia IATA)"
-              value={idAgencia}
-              mostrarDetalle
-              helperText={ingreso?.referencia && !ingreso.agencia ? `Antes: ${ingreso.referencia}` : undefined}
-              onChange={(id) => setIdAgencia(id)}
-            />
-          </Grid>
-          <Grid size={{ xs: 12, sm: 4 }}>
-            <ToggleButtonGroup
-              exclusive
-              fullWidth
-              size="small"
-              color="primary"
-              value={virtual ? 'virtual' : 'normal'}
-              onChange={(_, v) => v && setVirtual(v === 'virtual')}
-              aria-label="Tipo de stock"
-              sx={{ height: 40 }}
-            >
-              <ToggleButton value="virtual">Virtual</ToggleButton>
-              <ToggleButton value="normal">Normal</ToggleButton>
-            </ToggleButtonGroup>
-          </Grid>
-        </Grid>
-
-        {seccion(ingreso ? `2 · Guías del ingreso (${existentes.length})` : '2 · Guías')}
-        {ingreso && existentes.length > 0 && (
-          <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 200, mb: 2 }}>
-            <Table size="small" sx={{ '&& .MuiTableCell-root': { py: 0.25, px: 1, fontSize: 13 } }}>
-              <TableBody>
-                {existentes.map((g) => (
-                  <TableRow key={g.numero}>
-                    <TableCell sx={{ fontWeight: 600, ...nums }}>{leer(g.numero, prefijo).texto}</TableCell>
-                    <TableCell>
-                      <SituacionGuiaTexto guia={g} />
-                    </TableCell>
-                    <TableCell align="right" width={40}>
-                      {g.estado === 'INGRESADA' && (
-                        <Tooltip title="Quitar esta guía del ingreso">
-                          <IconButton size="small" onClick={() => setExistentes((xs) => xs.filter((x) => x.numero !== g.numero))}>
-                            <QuitarIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
-        {ingreso && (
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            Agregar guías:
-          </Typography>
-        )}
-
-        <ToggleButtonGroup
-          exclusive
-          size="small"
-          color="primary"
-          value={modo}
-          onChange={(_, v: Modo | null) => v && setModo(v)}
-          aria-label="Cómo cargar las guías"
-          sx={{ mb: 1.5 }}
-        >
-          <ToggleButton value="una">Una guía</ToggleButton>
-          <ToggleButton value="secuencia">Secuencia</ToggleButton>
-          <ToggleButton value="sueltas">Varias sueltas</ToggleButton>
-        </ToggleButtonGroup>
-
-        {modo === 'una' && (
-          <TextField
-            fullWidth
-            autoFocus
-            value={una}
-            onChange={(e) => setUna(e.target.value)}
-            placeholder="8469 5461"
-            error={!!unaGuia && estado(unaGuia).color === 'error.main'}
-            helperText={
-              unaGuia
-                ? unaGuia.numero
-                  ? `${unaGuia.texto} · ${estado(unaGuia).texto}`
-                  : estado(unaGuia).texto
-                : 'Los 8 dígitos (o 7: el verificador lo pone el sistema)'
-            }
-            slotProps={{
-              input: { startAdornment: prefijoAdorno, sx: { fontSize: 22, fontWeight: 600, ...nums } },
-              htmlInput: { inputMode: 'numeric', 'aria-label': 'Número de guía' },
-              formHelperText: { sx: { color: unaGuia ? estado(unaGuia).color : undefined } },
-            }}
-          />
-        )}
-
-        {modo === 'secuencia' && (
-          <>
-            <Stack direction="row" spacing={2} alignItems="flex-start">
+    <>
+      <Dialog open={open} onClose={intentarCerrar} fullWidth maxWidth="sm" slotProps={{ paper: { component: 'form', onSubmit: grabar } }}>
+        <DialogTitle sx={{ pb: 0 }}>{titulo}</DialogTitle>
+        <DialogContent>
+          {seccion('1 · Datos del ingreso')}
+          <Grid container spacing={2}>
+            <Grid size={{ xs: 12, sm: 4 }}>
               <TextField
+                type="date"
                 size="small"
-                autoFocus
-                label="Primera guía"
-                value={primera}
-                onChange={(e) => setPrimera(e.target.value)}
-                placeholder="8469 5461"
-                error={!!sec.error}
-                helperText={sec.error ?? ' '}
-                sx={{ flex: 1 }}
-                slotProps={{ input: { startAdornment: prefijoAdorno, sx: nums }, htmlInput: { inputMode: 'numeric' } }}
+                fullWidth
+                label="Fecha"
+                required
+                value={fecha}
+                onChange={(e) => setFecha(e.target.value)}
+                slotProps={{ inputLabel: { shrink: true } }}
               />
-              <Stack direction="row" alignItems="center" sx={{ border: 1, borderColor: 'divider', borderRadius: 1, height: 40 }}>
-                <IconButton
-                  size="small"
-                  aria-label="Una guía menos"
-                  disabled={cantidad <= 1}
-                  onClick={() => setCantidad((c) => Math.max(1, c - 1))}
-                >
-                  <MenosIcon fontSize="small" />
-                </IconButton>
+            </Grid>
+            <Grid size={{ xs: 12, sm: 8 }}>
+              <OpcionAutocomplete
+                tipo="aerolineas"
+                label="Aerolínea"
+                required
+                autoFocus={!ingreso}
+                error={intentado && !idAerolinea}
+                value={idAerolinea}
+                disabled={hayUsadas}
+                helperText={
+                  hayUsadas
+                    ? 'No se cambia: el ingreso tiene guías usadas'
+                    : prefijo
+                      ? `Prefijo de las guías: ${prefijo} · stock por defecto: ${virtual ? 'virtual' : 'normal'}`
+                      : 'Pone el prefijo de las guías y el tipo de stock'
+                }
+                onChange={elegirAerolinea}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 8 }}>
+              <OpcionAutocomplete
+                tipo="agencias"
+                label="Referencia (agencia IATA)"
+                value={idAgencia}
+                mostrarDetalle
+                helperText={ingreso?.referencia && !ingreso.agencia ? `Antes: ${ingreso.referencia}` : undefined}
+                onChange={(id) => setIdAgencia(id)}
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 4 }}>
+              <ToggleButtonGroup
+                exclusive
+                fullWidth
+                size="small"
+                color="primary"
+                value={virtual ? 'virtual' : 'normal'}
+                onChange={(_, v) => v && setVirtual(v === 'virtual')}
+                aria-label="Tipo de stock"
+                sx={{ height: 40 }}
+              >
+                <ToggleButton value="virtual">Virtual</ToggleButton>
+                <ToggleButton value="normal">Normal</ToggleButton>
+              </ToggleButtonGroup>
+            </Grid>
+          </Grid>
+
+          {seccion(ingreso ? `2 · Guías del ingreso (${existentes.length})` : '2 · Guías')}
+          {ingreso && existentes.length > 0 && (
+            <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 200, mb: 2 }}>
+              <Table size="small" sx={{ '&& .MuiTableCell-root': { py: 0.25, px: 1, fontSize: 13 } }}>
+                <TableBody>
+                  {existentes.map((g) => (
+                    <TableRow key={g.numero}>
+                      <TableCell sx={{ fontWeight: 600, ...nums }}>{leer(g.numero, prefijo).texto}</TableCell>
+                      <TableCell>
+                        <SituacionGuiaTexto guia={g} />
+                      </TableCell>
+                      <TableCell align="right" width={40}>
+                        {g.estado === 'INGRESADA' && (
+                          <Tooltip title="Quitar esta guía del ingreso">
+                            <IconButton size="small" onClick={() => setExistentes((xs) => xs.filter((x) => x.numero !== g.numero))}>
+                              <QuitarIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+          {ingreso && (
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              Agregar guías:
+            </Typography>
+          )}
+
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            color="primary"
+            value={modo}
+            onChange={(_, v: Modo | null) => {
+              if (!v) return;
+              setModo(v);
+              setEnNumero(true);
+            }}
+            aria-label="Cómo cargar las guías"
+            sx={{ mb: 1.5 }}
+          >
+            <ToggleButton value="una">Una guía</ToggleButton>
+            <ToggleButton value="secuencia">Secuencia</ToggleButton>
+            <ToggleButton value="sueltas">Varias sueltas</ToggleButton>
+          </ToggleButtonGroup>
+
+          {modo === 'una' && (
+            <TextField
+              fullWidth
+              autoFocus={enNumero}
+              value={una}
+              onChange={(e) => setUna(e.target.value)}
+              placeholder="8469 5461"
+              error={!!unaGuia && estado(unaGuia).color === 'error.main'}
+              helperText={
+                unaGuia
+                  ? unaGuia.numero
+                    ? `${unaGuia.texto} · ${estado(unaGuia).texto}`
+                    : estado(unaGuia).texto
+                  : 'Los 8 dígitos (o 7: el verificador lo pone el sistema)'
+              }
+              slotProps={{
+                input: { startAdornment: prefijoAdorno, sx: { fontSize: 22, fontWeight: 600, ...nums } },
+                htmlInput: { inputMode: 'numeric', 'aria-label': 'Número de guía' },
+                formHelperText: { sx: { color: unaGuia ? estado(unaGuia).color : undefined } },
+              }}
+            />
+          )}
+
+          {modo === 'secuencia' && (
+            <>
+              <Stack direction="row" spacing={2} alignItems="flex-start">
                 <TextField
-                  variant="standard"
-                  value={cantidad}
-                  onChange={(e) => setCantidad(Math.min(MAX, Math.max(1, Number(e.target.value.replace(/\D/g, '')) || 1)))}
-                  slotProps={{
-                    input: { disableUnderline: true },
-                    htmlInput: { inputMode: 'numeric', 'aria-label': 'Cantidad', style: { textAlign: 'center', width: 44, fontWeight: 700 } },
-                  }}
-                />
-                <IconButton
                   size="small"
-                  aria-label="Una guía más"
-                  disabled={cantidad >= MAX}
-                  onClick={() => setCantidad((c) => Math.min(MAX, c + 1))}
-                >
-                  <MasIcon fontSize="small" />
-                </IconButton>
+                  autoFocus
+                  label="Primera guía"
+                  value={primera}
+                  onChange={(e) => setPrimera(e.target.value)}
+                  placeholder="8469 5461"
+                  error={!!sec.error}
+                  helperText={sec.error ?? ' '}
+                  sx={{ flex: 1 }}
+                  slotProps={{ input: { startAdornment: prefijoAdorno, sx: nums }, htmlInput: { inputMode: 'numeric' } }}
+                />
+                <Stack direction="row" alignItems="center" sx={{ border: 1, borderColor: 'divider', borderRadius: 1, height: 40 }}>
+                  <IconButton
+                    size="small"
+                    aria-label="Una guía menos"
+                    disabled={cantidad <= 1}
+                    onClick={() => setCantidad((c) => Math.max(1, c - 1))}
+                  >
+                    <MenosIcon fontSize="small" />
+                  </IconButton>
+                  <TextField
+                    variant="standard"
+                    value={cantidad}
+                    onChange={(e) => setCantidad(Math.min(MAX, Math.max(1, Number(e.target.value.replace(/\D/g, '')) || 1)))}
+                    slotProps={{
+                      input: { disableUnderline: true },
+                      htmlInput: { inputMode: 'numeric', 'aria-label': 'Cantidad', style: { textAlign: 'center', width: 44, fontWeight: 700 } },
+                    }}
+                  />
+                  <IconButton
+                    size="small"
+                    aria-label="Una guía más"
+                    disabled={cantidad >= MAX}
+                    onClick={() => setCantidad((c) => Math.min(MAX, c + 1))}
+                  >
+                    <MasIcon fontSize="small" />
+                  </IconButton>
+                </Stack>
               </Stack>
-            </Stack>
-            {sec.guias.length > 0 && ultima && (
-              <Box sx={{ px: 1.5, py: 1, border: 1, borderStyle: 'dashed', borderColor: 'divider', borderRadius: 1, bgcolor: 'action.hover' }}>
-                <Typography variant="body2" sx={nums}>
-                  Del <strong>{sec.guias[0].texto}</strong> al <strong>{ultima.texto}</strong> ·{' '}
-                  <strong>{plural(sec.guias.length, 'guía', 'guías')}</strong> seguidas
-                </Typography>
-              </Box>
-            )}
-            {conRepetidas.length > 0 && tablaGuias(conRepetidas)}
+              {sec.guias.length > 0 && ultima && (
+                <Box sx={{ px: 1.5, py: 1, border: 1, borderStyle: 'dashed', borderColor: 'divider', borderRadius: 1, bgcolor: 'action.hover' }}>
+                  <Typography variant="body2" sx={nums}>
+                    Del <strong>{sec.guias[0].texto}</strong> al <strong>{ultima.texto}</strong> ·{' '}
+                    <strong>{plural(sec.guias.length, 'guía', 'guías')}</strong> seguidas
+                  </Typography>
+                </Box>
+              )}
+              {conRepetidas.length > 0 && tablaGuias(conRepetidas)}
           </>
         )}
 
@@ -534,7 +555,7 @@ export function IngresoGuiasDialog({ open, onClose, ingreso, onGrabado }: Props)
           {hayRepetidasServidor ? 'Hay guías que ya se ingresaron' : resumen}
         </Typography>
         <Stack direction="row" spacing={1}>
-          <Button onClick={onClose}>Cancelar</Button>
+          <Button onClick={() => intentarCerrar()}>Cancelar</Button>
           <Button
             type="submit"
             variant="contained"
@@ -546,5 +567,7 @@ export function IngresoGuiasDialog({ open, onClose, ingreso, onGrabado }: Props)
         </Stack>
       </DialogActions>
     </Dialog>
+    {dialogo}
+    </>
   );
 }

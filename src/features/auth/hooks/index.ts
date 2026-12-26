@@ -1,7 +1,6 @@
 // Re-export all auth hooks
 export { useUser, USER_QUERY_KEY } from './useUser';
 export { useLogin } from './useLogin';
-export { useRegister } from './useRegister';
 export { useLogout } from './useLogout';
 export {
   use2FA,

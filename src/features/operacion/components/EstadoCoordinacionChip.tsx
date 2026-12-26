@@ -1,7 +1,8 @@
 'use client';
 
 import { Chip, Tooltip } from '@mui/material';
-import type { EstadoCoordinacion, OrigenDocumento } from '../types/coordinacion';
+import { formatDateTime } from '@/shared/utils';
+import type { CoordinacionResumen, EstadoCoordinacion, OrigenDocumento } from '../types/coordinacion';
 
 const ESTADOS: Record<EstadoCoordinacion, { label: string; color: 'info' | 'success' | 'error'; ayuda: string }> = {
   BORRADOR: { label: 'Abierta', color: 'info', ayuda: 'Todavía se puede modificar.' },
@@ -15,7 +16,23 @@ export const ETIQUETA_ESTADO: Record<EstadoCoordinacion, string> = {
   ANULADO: ESTADOS.ANULADO.label,
 };
 
-export function EstadoCoordinacionChip({ estado }: { estado: EstadoCoordinacion }) {
+/** `reaperturas`: la última; una guía abierta que ya estuvo cortada se marca «Reabierta» (su archivo pudo haberse enviado). */
+export function EstadoCoordinacionChip({
+  estado,
+  reaperturas,
+}: {
+  estado: EstadoCoordinacion;
+  reaperturas?: CoordinacionResumen['reaperturas'];
+}) {
+  if (estado === 'BORRADOR' && reaperturas) {
+    const { motivo, usuario, en } = reaperturas;
+    const ayuda = `Ya estuvo cortada. La reabrió ${usuario ?? 'alguien'} el ${formatDateTime(en)}${motivo ? `: ${motivo}` : ''}`;
+    return (
+      <Tooltip title={ayuda}>
+        <Chip size="small" label="Reabierta" aria-label={`Reabierta. ${ayuda}`} color="warning" variant="outlined" />
+      </Tooltip>
+    );
+  }
   const e = ESTADOS[estado];
   return (
     <Tooltip title={e.ayuda}>

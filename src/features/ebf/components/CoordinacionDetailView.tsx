@@ -15,9 +15,10 @@ import { ArrowBack, ExpandMore, OpenInNew } from '@mui/icons-material';
 import Link from 'next/link';
 import { useSWRConfig } from 'swr';
 import { AppPage } from '@/shared/components/ui';
-import { formatDate, formatDateTime, getErrorMessage } from '@/shared/utils';
+import { formatDate, formatDateTime } from '@/shared/utils';
 import { useCoordinacionDetalle } from '../hooks/useEbf';
 import type { CoordinacionListItem, CoordinacionListPage } from '../types/coordinacion';
+import { mensajeEbf } from '../utils/errores';
 import { EbfHealthBadge } from './EbfHealthBadge';
 
 interface Props {
@@ -70,7 +71,7 @@ export function CoordinacionDetailView({ id, backHref = '/ebf/coordinaciones' }:
 
   return (
     <AppPage
-      title={row?.awb ? `Coordinación AWB ${row.awb}` : `Coordinación #${id}`}
+      title={row?.awb ? `Coordinación en EBF · AWB ${row.awb}` : `Coordinación en EBF #${id}`}
       subtitle={
         row
           ? [row.exportador, row.marcacion, row.etd && `ETD ${formatDate(row.etd)}`]
@@ -85,7 +86,7 @@ export function CoordinacionDetailView({ id, backHref = '/ebf/coordinaciones' }:
             <EbfHealthBadge />
           </Box>
           <Button component={Link} href={backHref} startIcon={<ArrowBack />} size="small">
-            Coordinaciones
+            Coordinaciones en EBF
           </Button>
           <Button
             size="small"
@@ -157,7 +158,7 @@ export function CoordinacionDetailView({ id, backHref = '/ebf/coordinaciones' }:
                 </Button>
               }
             >
-              {getErrorMessage(error)}
+              {mensajeEbf(error)}
             </Alert>
           ) : isLoading || !detalle ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', p: 2 }}>

@@ -5,6 +5,7 @@ import { Add as AddIcon } from '@mui/icons-material';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AppPage } from '@/shared/components/ui';
+import { AvisoEscribeEnEbf } from './AvisoEscribeEnEbf';
 import { CoordinacionesTable } from './CoordinacionesTable';
 import { EbfHealthBadge } from './EbfHealthBadge';
 
@@ -32,7 +33,7 @@ export function CoordinacionesListPage() {
 
   return (
     <AppPage
-      title="Coordinaciones"
+      title="Coordinaciones en EBF"
       subtitle="Vigentes: despacho en curso (solo las de hoy se pueden editar o eliminar). Histórico: coordinaciones anteriores, solo consulta."
       actions={
         <>
@@ -41,13 +42,16 @@ export function CoordinacionesListPage() {
             component={Link}
             href="/ebf/coordinaciones/nueva"
             variant="contained"
+            // Azul y no naranja: escribe en EBF, no es la coordinación propia
+            color="info"
             startIcon={<AddIcon />}
           >
-            Nueva coordinación
+            Nueva coordinación en EBF
           </Button>
         </>
       }
     >
+      <AvisoEscribeEnEbf />
       <CoordinacionesTable
         // Remonta al cambiar de vista: vuelve a la página 1 y limpia la búsqueda.
         key={vista}

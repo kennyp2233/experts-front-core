@@ -6,7 +6,6 @@
 import api from '../../../shared/services/api';
 import type {
   LoginRequest,
-  RegisterRequest,
   AuthResponse,
   User,
   Enable2FAResponse,
@@ -29,11 +28,11 @@ export const authApi = {
   },
 
   /**
-   * POST /auth/register
+   * POST /auth/change-password
+   * Cambia la clave propia; el servidor renueva las cookies de esta sesión.
    */
-  register: async (userData: RegisterRequest): Promise<AuthResponse> => {
-    const response = await api.post('/auth/register', userData);
-    return response.data;
+  changePassword: async (data: { actual: string; nueva: string }): Promise<void> => {
+    await api.post('/auth/change-password', data);
   },
 
   /**

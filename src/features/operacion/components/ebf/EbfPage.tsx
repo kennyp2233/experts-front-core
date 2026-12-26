@@ -27,18 +27,18 @@ import { AppPage } from '@/shared/components/ui';
 import { formatDate, getErrorMessage } from '@/shared/utils';
 import { useColaEbf } from '../../hooks/useEbf';
 import type { EstadoEbfCoordinacion } from '../../types/ebf';
-import { formatoAwb } from '../../utils/formato';
+import { formatoAwb, plural } from '../../utils/formato';
 import { EnlacesEbf } from './EnlacesEbf';
-import { atencion, resumenCorto, textoVentana } from './estadoEbf';
+import { atencion, datosDe, resumenLectura, textoVentana } from './estadoEbf';
 
 const nums = { fontVariantNumeric: 'tabular-nums' } as const;
 
 function ResumenChip({ c }: { c: EstadoEbfCoordinacion }) {
   const r = c.resumen;
-  if (!c.ebf.leidoEn) return <Chip size="small" variant="outlined" label={`${r.lineas} guías hijas`} />;
-  const color = r.errores ? 'error' : r.pedirAEbf || r.faltaEnlace ? 'warning' : r.porEnviar ? 'info' : 'success';
+  if (!c.ebf.leidoEn) return <Chip size="small" variant="outlined" label={plural(r.lineas, 'guía hija', 'guías hijas')} />;
+  const color = c.ebf.errorLectura ? 'default' : r.errores ? 'error' : r.pedirAEbf || r.faltaEnlace ? 'warning' : r.porEnviar ? 'info' : 'success';
   return (
-    <Tooltip title={resumenCorto(r, c.enviable)}>
+    <Tooltip title={resumenLectura(c)}>
       <Chip size="small" variant="outlined" color={color} label={`${r.enEbf} de ${r.lineas} en EBF`} />
     </Tooltip>
   );
@@ -56,7 +56,7 @@ function Pendientes() {
   const filas = useMemo(
     () =>
       (cola?.coordinaciones ?? []).filter(
-        (c) => !soloAtencion || !c.ebf.leidoEn || atencion(c.resumen) || c.ebf.avisos.length > 0,
+        (c) => !soloAtencion || !c.ebf.leidoEn || !!c.ebf.errorLectura || atencion(c.resumen) || c.ebf.avisos.length > 0,
       ),
     [cola, soloAtencion],
   );
@@ -70,10 +70,17 @@ function Pendientes() {
   }
   if (isLoading || !cola) return <Skeleton variant="rounded" height={320} />;
   const v = textoVentana(cola.modo, cola.ventana);
+  const sinLeer = cola.coordinaciones.filter((c) => c.ebf.errorLectura);
 
   return (
     <Stack spacing={2}>
       <Alert severity={v.severidad}>{v.texto}</Alert>
+      {sinLeer.length > 0 && (
+        <Alert severity="error">
+          {sinLeer.some((c) => c.ebf.errorLectura === 'No hay conexión con EBF') ? 'No hay conexión con EBF. ' : ''}
+          {`No se ${sinLeer.length === 1 ? 'pudo leer 1' : `pudieron leer ${sinLeer.length}`} de ${cola.coordinaciones.length} coordinaciones: lo que se ve de ellas puede haber cambiado. Antes de cargar algo a mano, revísalo en el portal.`}
+        </Alert>
+      )}
       <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" useFlexGap spacing={1}>
         <Typography variant="body2" color="text.secondary">
           Vuelos de ayer a 7 días con agencia EBF. Cada guía hija tiene a lo sumo un cambio pendiente: si la coordinación se vuelve
@@ -121,7 +128,7 @@ function Pendientes() {
                 <TableCell sx={nums}>
                   {c.ebf.guia ?? (
                     <Typography variant="body2" color="text.secondary">
-                      {c.ebf.leidoEn ? 'sin guía todavía' : '—'}
+                      {c.ebf.errorLectura ? 'No se sabe' : c.ebf.leidoEn ? 'sin guía todavía' : '—'}
                     </Typography>
                   )}
                   {c.ebf.estado && (
@@ -137,13 +144,18 @@ function Pendientes() {
                   <Typography variant="body2" color={c.ebf.leidoEn ? undefined : 'text.secondary'}>
                     {c.anulada
                       ? 'Anulada: borrar lo que quede en EBF'
-                      : !c.ebf.leidoEn
+                      : !c.ebf.leidoEn && !c.ebf.errorLectura
                         ? 'Todavía no se leyó EBF (se lee en el próximo ciclo o al abrirla)'
-                        : resumenCorto(c.resumen, c.enviable)}
+                        : resumenLectura(c)}
                   </Typography>
+                  {c.ebf.errorLectura && (
+                    <Typography variant="caption" color="error" component="div">
+                      {c.ebf.errorLectura}
+                    </Typography>
+                  )}
                   {c.ebf.avisos.map((a) => (
                     <Typography key={a} variant="caption" color="warning.main" component="div">
-                      {a}
+                      {c.ebf.errorLectura && c.ebf.leidoEn ? `${datosDe(c.ebf.leidoEn)}: ${a}` : a}
                     </Typography>
                   ))}
                 </TableCell>

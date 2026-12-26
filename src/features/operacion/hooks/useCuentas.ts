@@ -1,7 +1,7 @@
 import useSWR from 'swr';
 import api from '@/shared/services/api';
 import { cuentasService } from '../services/cuentas.service';
-import type { DaeFiltros, EmpresaEmisor, FiltrosCuentas } from '../types/cuentas';
+import type { EmpresaEmisor, FiltrosCuentas } from '../types/cuentas';
 
 export const useEstadoCuenta = (f: (FiltrosCuentas & { idCliente?: number }) | null) => {
   const { data, error, isLoading, isValidating, mutate } = useSWR(
@@ -41,15 +41,6 @@ export const useEmpresaEmisor = (idCoordinacion: number | null | undefined, yaLa
     { revalidateOnFocus: false, shouldRetryOnError: false },
   );
   return data;
-};
-
-export const useDaes = (f: DaeFiltros) => {
-  const { data, error, isLoading, isValidating, mutate } = useSWR(
-    ['operacion/daes', f.idFinca ?? null, f.q ?? '', !!f.vigentes],
-    () => cuentasService.listarDaes(f),
-    { revalidateOnFocus: false, keepPreviousData: true },
-  );
-  return { daes: data, error, isLoading, isValidating, mutate };
 };
 
 export const useEstadoCorte = () => {
